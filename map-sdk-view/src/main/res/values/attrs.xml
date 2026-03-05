@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="MapView">
+        <attr name="selectedColor" format="color" />
+        <attr name="defaultColor" format="color" />
+        <attr name="borderColor" format="color" />
+    </declare-styleable>
+</resources>

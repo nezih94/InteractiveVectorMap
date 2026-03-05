@@ -1,0 +1,119 @@
+package com.nezih.viewsample
+
+import android.graphics.Color
+import android.os.Bundle
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import android.widget.AdapterView
+import android.widget.TextView
+import android.view.View
+import android.widget.Button
+import androidx.appcompat.app.AppCompatActivity
+import android.graphics.PointF
+import com.nezih.map.core.model.LabelSize
+import com.nezih.map.core.model.MarkerPosition
+import com.nezih.map.core.model.MarkerTransform
+import com.nezih.map.core.model.MarkerType
+import com.nezih.map.core.model.SelectionMode
+import com.nezih.map.data.world.World
+import com.nezih.map.core.provider.Maps
+import com.nezih.map.data.turkey.Turkey
+import com.nezih.map.world.*
+import com.nezih.map.core.model.RegionId
+import com.nezih.map.data.usa.Usa
+import com.nezih.map.turkey.TR06
+import com.nezih.map.turkey.Turkey
+
+import com.nezih.map.view.MapView
+import kotlin.random.Random
+
+class MainActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        val mapView = findViewById<MapView>(R.id.mapView)
+        val selectedRegionText = findViewById<TextView>(R.id.selectedRegionText)
+
+        mapView.setMap(Maps.World) {
+            applyRandomRegionColors(mapView)
+            mapView.addMarker(MarkerType.Pulse(text = "Deneme"), MarkerPosition.Region(RegionId.World.US))
+            mapView.addMarker(MarkerType.Pulse(text = "Hi"), MarkerPosition.Region(RegionId.World.DK))
+            mapView.addMarker(MarkerType.Pulse(text = "asd"), MarkerPosition.Region(RegionId.World.CA))
+            mapView.addMarker(MarkerType.Pulse(), MarkerPosition.Region(RegionId.World.RU))
+            mapView.addMarker(MarkerType.Pulse(), MarkerPosition.Region(RegionId.World.TR))
+
+            // Label sized to fit Russia's region bounds
+            mapView.addMarker(MarkerType.Label("RUSSIA", color = Color.DKGRAY, size = LabelSize.FitRegion), MarkerPosition.Region(RegionId.World.RU))
+            // Label sized to fit Brazil's region bounds
+            mapView.addMarker(MarkerType.Label("BRAZIL", color = Color.DKGRAY, size = LabelSize.FitRegion), MarkerPosition.Region(RegionId.World.BR))
+            // Label with explicit width, positioned on the map, rotated
+            mapView.addMarker(MarkerType.Label("Atlantic Ocean", color = Color.BLUE, size = LabelSize.Bounds(width = 80f)), MarkerPosition.Map { PointF(width * 0.38f, height * 0.48f) }, transform = MarkerTransform(rotation = -20f))
+            // Pulse marker translated away from region center
+            mapView.addMarker(MarkerType.Pulse(text = "Offset"), MarkerPosition.Region(RegionId.World.AU), transform = MarkerTransform(translationX = 30f, translationY = -15f))
+        }
+        mapView.selectionMode = SelectionMode.Multiple
+
+        mapView.setOnSelectionChangedListener { regions ->
+            val names = regions.joinToString { it.name.orEmpty() }
+            selectedRegionText.text = "Selected Regions: ${if (names.isEmpty()) "None" else names}"
+        }
+
+        findViewById<Button>(R.id.btnZoomMax).setOnClickListener {
+            mapView.zoomTo(1f)
+        }
+        findViewById<Button>(R.id.btnZoomMin).setOnClickListener {
+            mapView.zoomTo(0f)
+        }
+        findViewById<Button>(R.id.btnPanUS).setOnClickListener {
+            mapView.panTo(RegionId.World.US, 5f)
+        }
+        findViewById<Button>(R.id.btnPanTR).setOnClickListener {
+            mapView.panTo(RegionId.World.TR, 5f)
+        }
+
+        val spinner = findViewById<Spinner>(R.id.spinnerSelectionMode)
+        val modes = SelectionMode.values()
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, modes.map { it.name })
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinner.adapter = adapter
+        spinner.setSelection(modes.indexOf(SelectionMode.Multiple))
+
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                mapView.selectionMode = modes[position]
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+    }
+
+    private fun applyRandomRegionColors(mapView: MapView) {
+        val candidateRegions = listOf(
+            RegionId.World.US,
+            RegionId.World.CA,
+            RegionId.World.BR,
+            RegionId.World.FR,
+            RegionId.World.DE,
+            RegionId.World.ES,
+            RegionId.World.TR,
+            RegionId.World.IN,
+            RegionId.World.JP,
+            RegionId.World.AU
+        )
+
+        candidateRegions
+            .shuffled(Random(System.currentTimeMillis()))
+            .take(5)
+            .forEach { regionId ->
+                mapView.setRegionColor(
+                    regionId,
+                    Color.rgb(
+                        Random.nextInt(64, 256),
+                        Random.nextInt(64, 256),
+                        Random.nextInt(64, 256)
+                    )
+                )
+            }
+    }
+}

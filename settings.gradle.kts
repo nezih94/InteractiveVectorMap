@@ -1,0 +1,30 @@
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "InteractiveMap"
+include(":map-sdk-core")
+include(":map-sdk-view")
+include(":map-sdk-compose")
+include(":map-data-world")
+include(":map-data-turkey")
+include(":map-data-usa")
+include(":composesample")
+include(":viewsample")

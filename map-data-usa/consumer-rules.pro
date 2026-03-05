@@ -1,0 +1,1 @@
+-dontwarn com.nezih.map.data.usa.**

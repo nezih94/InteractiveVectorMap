@@ -1,0 +1,700 @@
+package com.nezih.map.view
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PointF
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import android.text.TextPaint
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.widget.FrameLayout
+import androidx.annotation.ColorInt
+import com.nezih.map.core.engine.MapEngine
+import com.nezih.map.core.model.MapData
+import com.nezih.map.core.model.LabelSize
+import com.nezih.map.core.model.MarkerPosition
+import com.nezih.map.core.model.MarkerTransform
+import com.nezih.map.core.model.MarkerType
+import com.nezih.map.core.model.PulseDrawable
+import com.nezih.map.core.model.Region
+import com.nezih.map.core.model.SelectionMode
+import com.nezih.map.core.provider.MapProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MapView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : FrameLayout(context, attrs, defStyleAttr) {
+
+    private val mapEngine = MapEngine()
+
+    private var viewToViewportMatrix = Matrix()
+    private var viewportToViewMatrix = Matrix()
+    private val fullMatrix = Matrix()
+
+    private var currentScale = 1f
+    private var currentOffset = PointF(0f, 0f)
+
+    private var onSelectionChangedListener: ((List<Region>) -> Unit)? = null
+
+    private val regionAnimators = mutableMapOf<String, ValueAnimator>()
+    private val regionColors = mutableMapOf<String, Int>()
+
+    var defaultColor: Int = Color.parseColor("#ECECEC")
+        set(value) {
+            field = value
+            updateAllRegionColors()
+        }
+
+    var selectedColor: Int = Color.parseColor("#4CAF50")
+        set(value) {
+            field = value
+            updateAllRegionColors()
+        }
+
+    var borderColor: Int = Color.GRAY
+        set(value) {
+            field = value
+            mapContentView.invalidate()
+        }
+
+    var interactionEnabled: Boolean = true
+        set(value) {
+            field = value
+            invalidateViews()
+        }
+
+    var animationDurationMs: Long = 300L
+
+    var maxZoom: Float = 14f
+        set(value) {
+            field = value
+            invalidateViews()
+        }
+
+    private val resolvedDrawables = mutableMapOf<Int, Drawable?>()
+
+    private var loadJob: Job? = null
+
+    private val mapContentView = MapContentView(context)
+    private val mapOverlayView = MapOverlayView(context)
+
+    init {
+        setWillNotDraw(true)
+        attrs?.let {
+            val typedArray = context.obtainStyledAttributes(it, R.styleable.MapView, defStyleAttr, 0)
+            selectedColor = typedArray.getColor(R.styleable.MapView_selectedColor, selectedColor)
+            defaultColor = typedArray.getColor(R.styleable.MapView_defaultColor, defaultColor)
+            borderColor = typedArray.getColor(R.styleable.MapView_borderColor, borderColor)
+            typedArray.recycle()
+        }
+
+        addView(
+            mapContentView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+        addView(
+            mapOverlayView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+
+        mapEngine.onSelectionChanged = { regions, animate ->
+            val md = mapEngine.mapData
+            if (md != null) {
+                val selectedIds = regions.map { it.id }.toSet()
+                md.regions.forEach { region ->
+                    if (mapEngine.regionColorOverrides.containsKey(region.id)) return@forEach
+                    val isSelected = selectedIds.contains(region.id)
+                    val targetColor = if (isSelected) selectedColor else defaultColor
+                    animateRegionColor(region.id, targetColor, animate)
+                }
+            }
+            onSelectionChangedListener?.invoke(regions)
+        }
+    }
+
+    var selectionMode: SelectionMode
+        get() = mapEngine.selectionMode
+        set(value) {
+            mapEngine.selectionMode = value
+            invalidateViews()
+        }
+
+    val regions: List<Region>
+        get() = mapEngine.regions
+
+    val selectedRegions: List<Region>
+        get() = mapEngine.selectedRegions.map { Region(it.id, it.name) }
+
+    fun zoomTo(ratio: Float, smooth: Boolean = true) {
+        val targetScale = 1f + ratio.coerceIn(0f, 1f) * (maxZoom - 1f)
+        if (smooth) {
+            val startScale = currentScale
+            val startX = currentOffset.x
+            val startY = currentOffset.y
+            ValueAnimator.ofFloat(startScale, targetScale).apply {
+                duration = animationDurationMs
+                addUpdateListener {
+                    currentScale = it.animatedValue as Float
+                    val z = if (startScale > 0f) currentScale / startScale else 1f
+                    currentOffset.x = startX * z
+                    currentOffset.y = startY * z
+                    constrainOffset()
+                    updateFullMatrix()
+                    invalidateViews()
+                }
+                start()
+            }
+        } else {
+            val z = if (currentScale > 0f) targetScale / currentScale else 1f
+            currentScale = targetScale
+            currentOffset.x *= z
+            currentOffset.y *= z
+            constrainOffset()
+            updateFullMatrix()
+            invalidateViews()
+        }
+    }
+
+    fun panTo(regionId: String, targetZoom: Float = currentScale, smooth: Boolean = true) {
+        val data = mapEngine.mapData ?: return
+
+        val mapRegion = data.regions.find { it.id.equals(regionId, ignoreCase = true) } ?: return
+        val unionRect = RectF()
+        mapRegion.paths.forEach { path ->
+            val rect = RectF()
+            path.computeBounds(rect, true)
+            if (unionRect.isEmpty) unionRect.set(rect)
+            else unionRect.union(rect)
+        }
+
+        val pts = floatArrayOf(unionRect.centerX(), unionRect.centerY())
+        val m = mapEngine.getViewportMatrix(width.toFloat(), height.toFloat())
+        m.mapPoints(pts)
+        val viewX = pts[0]
+        val viewY = pts[1]
+
+        val clampedTargetZoom = targetZoom.coerceIn(1f, maxZoom)
+
+        val targetX = (width / 2f - viewX) * clampedTargetZoom
+        val targetY = (height / 2f - viewY) * clampedTargetZoom
+
+        val maxX = width * (clampedTargetZoom - 1) / 2
+        val maxY = height * (clampedTargetZoom - 1) / 2
+
+        val clampedTargetX = targetX.coerceIn(-maxX, maxX)
+        val clampedTargetY = targetY.coerceIn(-maxY, maxY)
+
+        if (smooth) {
+            val startScale = currentScale
+            val startX = currentOffset.x
+            val startY = currentOffset.y
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = animationDurationMs
+                addUpdateListener {
+                    val fraction = it.animatedFraction
+                    currentScale = startScale + (clampedTargetZoom - startScale) * fraction
+                    currentOffset.x = startX + (clampedTargetX - startX) * fraction
+                    currentOffset.y = startY + (clampedTargetY - startY) * fraction
+                    updateFullMatrix()
+                    invalidateViews()
+                }
+                start()
+            }
+        } else {
+            currentScale = clampedTargetZoom
+            currentOffset.set(clampedTargetX, clampedTargetY)
+            updateFullMatrix()
+            invalidateViews()
+        }
+    }
+
+    private fun constrainOffset() {
+        val maxX = width * (currentScale - 1) / 2
+        val maxY = height * (currentScale - 1) / 2
+        currentOffset.x = currentOffset.x.coerceIn(-maxX, maxX)
+        currentOffset.y = currentOffset.y.coerceIn(-maxY, maxY)
+    }
+
+    private val scaleGestureDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            if (!interactionEnabled) return false
+            val prevScale = currentScale
+            currentScale *= detector.scaleFactor
+            currentScale = currentScale.coerceIn(1f, maxZoom)
+
+            val z = if (prevScale > 0f) currentScale / prevScale else 1f
+            val focusX = detector.focusX
+            val focusY = detector.focusY
+            val centerX = width / 2f
+            val centerY = height / 2f
+
+            currentOffset.x = currentOffset.x * z + (focusX - centerX) * (1f - z)
+            currentOffset.y = currentOffset.y * z + (focusY - centerY) * (1f - z)
+
+            constrainOffset()
+            updateFullMatrix()
+            invalidateViews()
+            return true
+        }
+    }).apply {
+        isQuickScaleEnabled = false
+    }
+
+    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean {
+            return true
+        }
+
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+            if (interactionEnabled && currentScale > 1f) {
+                currentOffset.x -= distanceX
+                currentOffset.y -= distanceY
+                constrainOffset()
+                updateFullMatrix()
+                invalidateViews()
+                return true
+            }
+            return false
+        }
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val pts = floatArrayOf(e.x, e.y)
+            viewToViewportMatrix.mapPoints(pts)
+            if (mapEngine.handleTouch(pts[0], pts[1])) {
+                performClick()
+                return true
+            }
+            return false
+        }
+    }).apply {
+        setOnDoubleTapListener(null)
+        setIsLongpressEnabled(false)
+    }
+
+    private fun animateRegionColor(regionId: String, targetColor: Int, animate: Boolean) {
+        val currentColor = regionColors[regionId] ?: defaultColor
+        if (currentColor == targetColor) return
+        regionAnimators[regionId]?.cancel()
+        if (animate) {
+            val anim = ValueAnimator.ofArgb(currentColor, targetColor).apply {
+                duration = animationDurationMs
+                addUpdateListener { animator ->
+                    regionColors[regionId] = animator.animatedValue as Int
+                    mapContentView.invalidate()
+                }
+            }
+            regionAnimators[regionId] = anim
+            anim.start()
+        } else {
+            regionColors[regionId] = targetColor
+            mapContentView.invalidate()
+        }
+    }
+
+    fun setRegionColor(regionId: String, @ColorInt color: Int) {
+        mapEngine.setRegionColor(regionId, color)
+        updateAllRegionColors()
+    }
+
+    fun clearRegionColor(regionId: String) {
+        mapEngine.clearRegionColor(regionId)
+        updateAllRegionColors()
+    }
+
+    fun clearRegionColors() {
+        mapEngine.clearRegionColors()
+        updateAllRegionColors()
+    }
+
+    private fun updateAllRegionColors() {
+        val md = mapEngine.mapData ?: return
+        val selectedIds = mapEngine.selectedRegions.map { it.id }.toSet()
+        md.regions.forEach { region ->
+            val override = mapEngine.regionColorOverrides[region.id]
+            val targetColor = override ?: if (selectedIds.contains(region.id)) selectedColor else defaultColor
+            regionColors[region.id] = targetColor
+        }
+        mapContentView.invalidate()
+    }
+
+    fun setMap(mapData: com.nezih.map.core.provider.VectorMap, onLoaded: (() -> Unit)? = null) {
+        loadJob?.cancel()
+        loadJob = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).launch {
+            val md = withContext(Dispatchers.IO) {
+                MapProvider.loadMap(context, mapData)
+            } as? MapData ?: return@launch
+            mapEngine.mapData = md
+            regionAnimators.values.forEach { it.cancel() }
+            regionAnimators.clear()
+            updateAllRegionColors()
+            requestLayout()
+            if (width > 0 && height > 0) {
+                updateMatrices()
+            } else {
+                mapOverlayView.invalidate()
+            }
+            onLoaded?.invoke()
+        }
+    }
+
+    fun setOnSelectionChangedListener(listener: (List<Region>) -> Unit) {
+        this.onSelectionChangedListener = listener
+    }
+
+    fun selectRegion(regionId: String, animate: Boolean = true) {
+        if (mapEngine.selectRegion(regionId, animate)) {
+            mapContentView.invalidate()
+        }
+    }
+
+    fun selectRegions(regionIds: List<String>, animate: Boolean = true) {
+        if (mapEngine.selectRegions(regionIds, animate)) {
+            mapContentView.invalidate()
+        }
+    }
+
+    fun deselectRegion(regionId: String, animate: Boolean = true) {
+        if (mapEngine.deselectRegion(regionId, animate)) {
+            mapContentView.invalidate()
+        }
+    }
+
+    fun clearSelection(animate: Boolean = true) {
+        mapEngine.clearSelection(animate)
+        mapContentView.invalidate()
+    }
+
+    private fun resolveDrawable(type: MarkerType): Drawable? {
+        return when (type) {
+            is MarkerType.Pulse -> {
+                val sizePx = (32 * resources.displayMetrics.density).toInt()
+                val pulse = PulseDrawable(type.color, sizePx = sizePx)
+                pulse.callback = mapOverlayView
+                pulse
+            }
+            is MarkerType.Custom -> type.drawable
+            is MarkerType.Label -> null
+        }
+    }
+
+    fun addMarker(
+        type: MarkerType,
+        position: MarkerPosition,
+        transform: MarkerTransform = MarkerTransform.None
+    ): Int? {
+        val resolved = resolveDrawable(type)
+        val markerId = mapEngine.addMarker(type, position, transform) ?: return null
+        resolvedDrawables[markerId] = resolved
+        invalidateViews()
+        return markerId
+    }
+
+    fun clearMarkers() {
+        resolvedDrawables.values.forEach { drawable -> if (drawable != null) releaseDrawable(drawable) }
+        resolvedDrawables.clear()
+        mapEngine.clearMarkers()
+        mapOverlayView.invalidate()
+    }
+
+    fun removeMarker(markerId: Int) {
+        resolvedDrawables.remove(markerId)?.let(::releaseDrawable)
+        mapEngine.removeMarker(markerId)
+        mapOverlayView.invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val md = mapEngine.mapData
+        if (md == null) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+
+        val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+        val widthSize = MeasureSpec.getSize(widthMeasureSpec)
+        val heightMode = MeasureSpec.getMode(heightMeasureSpec)
+        val heightSize = MeasureSpec.getSize(heightMeasureSpec)
+
+        val desiredWidth = md.viewportWidth.toInt() + paddingLeft + paddingRight
+        val desiredHeight = md.viewportHeight.toInt() + paddingTop + paddingBottom
+
+        val measuredWidth = when (widthMode) {
+            MeasureSpec.EXACTLY -> widthSize
+            MeasureSpec.AT_MOST -> desiredWidth.coerceAtMost(widthSize)
+            else -> desiredWidth
+        }
+
+        val measuredHeight = when (heightMode) {
+            MeasureSpec.EXACTLY -> heightSize
+            MeasureSpec.AT_MOST -> desiredHeight.coerceAtMost(heightSize)
+            else -> desiredHeight
+        }
+
+        val mapAspect = md.viewportWidth / md.viewportHeight
+        val finalWidth: Int
+        val finalHeight: Int
+
+        if (widthMode != MeasureSpec.EXACTLY && heightMode != MeasureSpec.EXACTLY) {
+            val fitByWidth = measuredWidth.toFloat() / mapAspect
+            val fitByHeight = measuredHeight.toFloat() * mapAspect
+            if (fitByWidth <= measuredHeight) {
+                finalWidth = measuredWidth
+                finalHeight = fitByWidth.toInt()
+            } else {
+                finalWidth = fitByHeight.toInt().coerceAtMost(measuredWidth)
+                finalHeight = measuredHeight
+            }
+        } else if (widthMode == MeasureSpec.EXACTLY && heightMode != MeasureSpec.EXACTLY) {
+            finalWidth = measuredWidth
+            finalHeight = (measuredWidth / mapAspect).toInt().coerceAtMost(measuredHeight)
+        } else if (heightMode == MeasureSpec.EXACTLY && widthMode != MeasureSpec.EXACTLY) {
+            finalHeight = measuredHeight
+            finalWidth = (measuredHeight * mapAspect).toInt().coerceAtMost(measuredWidth)
+        } else {
+            finalWidth = measuredWidth
+            finalHeight = measuredHeight
+        }
+
+        setMeasuredDimension(finalWidth, finalHeight)
+
+        val childWidthSpec = MeasureSpec.makeMeasureSpec(finalWidth, MeasureSpec.EXACTLY)
+        val childHeightSpec = MeasureSpec.makeMeasureSpec(finalHeight, MeasureSpec.EXACTLY)
+        mapContentView.measure(childWidthSpec, childHeightSpec)
+        mapOverlayView.measure(childWidthSpec, childHeightSpec)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val width = right - left
+        val height = bottom - top
+        mapContentView.layout(0, 0, width, height)
+        mapOverlayView.layout(0, 0, width, height)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateMatrices()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        resolvedDrawables.values.forEach { drawable ->
+            if (drawable is PulseDrawable) {
+                drawable.callback = mapOverlayView
+                drawable.setVisible(true, false)
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        loadJob?.cancel()
+        resolvedDrawables.values.forEach { drawable ->
+            if (drawable is PulseDrawable) {
+                drawable.setVisible(false, false)
+            }
+        }
+        super.onDetachedFromWindow()
+    }
+
+    private fun updateMatrices() {
+        viewportToViewMatrix = mapEngine.getViewportMatrix(width.toFloat(), height.toFloat())
+        updateFullMatrix()
+        invalidateViews()
+    }
+
+    private fun updateFullMatrix() {
+        fullMatrix.set(viewportToViewMatrix)
+        fullMatrix.postScale(currentScale, currentScale, width / 2f, height / 2f)
+        fullMatrix.postTranslate(currentOffset.x, currentOffset.y)
+        fullMatrix.invert(viewToViewportMatrix)
+    }
+
+    private fun invalidateViews() {
+        mapContentView.invalidate()
+        mapOverlayView.invalidate()
+    }
+
+    private fun releaseDrawable(drawable: Drawable) {
+        if (drawable is PulseDrawable) {
+            drawable.setVisible(false, false)
+            drawable.callback = null
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        var handled = scaleGestureDetector.onTouchEvent(event)
+        handled = gestureDetector.onTouchEvent(event) || handled
+        return handled || super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
+    }
+
+    private inner class MapContentView(context: Context) : View(context) {
+        private val regionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+
+        private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val data = mapEngine.mapData ?: return
+
+            strokePaint.color = borderColor
+
+            canvas.save()
+            canvas.concat(fullMatrix)
+
+            for (region in data.regions) {
+                val isSelected = mapEngine.selectedRegions.contains(region)
+                val color = regionColors[region.id] ?: if (isSelected) selectedColor else defaultColor
+                regionPaint.color = color
+
+                for (path in region.paths) {
+                    canvas.drawPath(path, regionPaint)
+                    canvas.drawPath(path, strokePaint)
+                }
+            }
+
+            // Label markers — drawn in viewport space so they scale with the map
+            for (marker in mapEngine.markers) {
+                val label = marker.type as? MarkerType.Label ?: continue
+                labelPaint.color = label.color
+                labelPaint.typeface = label.typeface
+                labelPaint.textAlign = Paint.Align.CENTER
+
+                when (val size = label.size) {
+                    is LabelSize.Fixed -> {
+                        labelPaint.textSize = size.textSize
+                        val pos = mapEngine.getMarkerViewportPosition(marker) ?: continue
+                        val dx = pos.x + marker.transform.translationX
+                        val dy = pos.y + marker.transform.translationY
+                        canvas.save()
+                        if (marker.transform.rotation != 0f) canvas.rotate(marker.transform.rotation, dx, dy)
+                        canvas.drawText(label.text, dx, dy + labelPaint.textSize / 3f, labelPaint)
+                        canvas.restore()
+                    }
+                    is LabelSize.Bounds -> {
+                        labelPaint.textSize = 30f
+                        val pos = mapEngine.getMarkerViewportPosition(marker) ?: continue
+                        val dx = pos.x + marker.transform.translationX
+                        val dy = pos.y + marker.transform.translationY
+                        val measuredWidth = labelPaint.measureText(label.text)
+                        val measuredHeight = labelPaint.textSize
+                        val bw = size.width
+                        val bh = size.height
+                        val scaleX = if (bw != null) bw / measuredWidth else Float.MAX_VALUE
+                        val scaleY = if (bh != null) bh / measuredHeight else Float.MAX_VALUE
+                        val s = minOf(scaleX, scaleY)
+                        canvas.save()
+                        if (marker.transform.rotation != 0f) canvas.rotate(marker.transform.rotation, dx, dy)
+                        canvas.scale(s, s, dx, dy)
+                        canvas.drawText(label.text, dx, dy + labelPaint.textSize / 3f, labelPaint)
+                        canvas.restore()
+                    }
+                    is LabelSize.FitRegion -> {
+                        val regionPos = marker.position as? MarkerPosition.Region ?: continue
+                        val bounds = mapEngine.getMainlandRegionBounds(regionPos.regionId) ?: continue
+                        labelPaint.textSize = 30f
+                        val measuredWidth = labelPaint.measureText(label.text)
+                        val measuredHeight = labelPaint.textSize
+                        val s = minOf(bounds.width() / measuredWidth, bounds.height() / measuredHeight)
+                        val cx = bounds.centerX() + marker.transform.translationX
+                        val cy = bounds.centerY() + marker.transform.translationY
+                        canvas.save()
+                        if (marker.transform.rotation != 0f) canvas.rotate(marker.transform.rotation, cx, cy)
+                        canvas.scale(s, s, cx, cy)
+                        canvas.drawText(label.text, cx, cy + labelPaint.textSize / 3f, labelPaint)
+                        canvas.restore()
+                    }
+                }
+            }
+
+            canvas.restore()
+        }
+    }
+
+    private inner class MapOverlayView(context: Context) : View(context) {
+        private val markerTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
+        override fun verifyDrawable(who: Drawable): Boolean {
+            return super.verifyDrawable(who) || resolvedDrawables.values.any { it === who }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+
+            for (marker in mapEngine.markers) {
+                if (marker.type is MarkerType.Label) continue
+                if (!resolvedDrawables.containsKey(marker.id)) continue
+                val drawable = resolvedDrawables[marker.id]
+                val pos = mapEngine.getMarkerViewportPosition(marker) ?: continue
+                val pts = floatArrayOf(pos.x + marker.transform.translationX, pos.y + marker.transform.translationY)
+                fullMatrix.mapPoints(pts)
+                val screenX = pts[0]
+                val screenY = pts[1]
+
+                val margin = maxOf(drawable?.intrinsicWidth ?: 0, drawable?.intrinsicHeight ?: 0).toFloat()
+                if (screenX + margin < 0 || screenX - margin > width ||
+                    screenY + margin < 0 || screenY - margin > height) continue
+
+                canvas.save()
+                if (marker.transform.rotation != 0f) canvas.rotate(marker.transform.rotation, screenX, screenY)
+
+                if (drawable != null) {
+                    val w = drawable.intrinsicWidth
+                    val h = drawable.intrinsicHeight
+                    drawable.setBounds(
+                        (screenX - w / 2f).toInt(),
+                        (screenY - h / 2f).toInt(),
+                        (screenX + w / 2f).toInt(),
+                        (screenY + h / 2f).toInt()
+                    )
+                    drawable.draw(canvas)
+                }
+
+                val overlayText: String?
+                val overlayTextColor: Int
+                val overlayTextSize: Float
+                val overlayTypeface: android.graphics.Typeface?
+                when (val type = marker.type) {
+                    is MarkerType.Pulse -> { overlayText = type.text; overlayTextColor = type.textColor; overlayTextSize = type.textSize; overlayTypeface = type.typeface }
+                    is MarkerType.Custom -> { overlayText = type.text; overlayTextColor = type.textColor; overlayTextSize = type.textSize; overlayTypeface = type.typeface }
+                    else -> { canvas.restore(); continue }
+                }
+                if (overlayText != null) {
+                    markerTextPaint.color = overlayTextColor
+                    markerTextPaint.textSize = TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_SP, overlayTextSize, resources.displayMetrics
+                    )
+                    markerTextPaint.typeface = overlayTypeface
+                    markerTextPaint.textAlign = Paint.Align.CENTER
+                    val textY = if (drawable != null) screenY + markerTextPaint.textSize else screenY + markerTextPaint.textSize / 3f
+                    canvas.drawText(overlayText, screenX, textY, markerTextPaint)
+                }
+                canvas.restore()
+            }
+        }
+    }
+}
