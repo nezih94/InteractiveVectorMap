@@ -13,10 +13,11 @@ import com.nezih.map.compose.InteractiveMap
 import com.nezih.map.compose.rememberInteractiveMapState
 import android.graphics.PointF
 import com.nezih.map.core.model.LabelSize
-import com.nezih.map.core.model.MarkerPosition
-import com.nezih.map.core.model.MarkerTransform
+import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.SelectionMode
+import com.nezih.map.core.model.ShapeStyle
 import com.nezih.map.core.provider.Maps
 import com.nezih.map.data.usa.Usa
 import com.nezih.map.data.world.World
@@ -100,20 +101,79 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.weight(1f),
                             onMapLoaded = {
                                 applyRandomRegionColors(mapState)
-                                mapState.addMarker(MarkerType.Pulse(text = "Deneme"), MarkerPosition.Region(RegionId.World.US))
-                                mapState.addMarker(MarkerType.Pulse(text = "Hi"), MarkerPosition.Region(RegionId.World.DK))
-                                mapState.addMarker(MarkerType.Pulse(text = "asd"), MarkerPosition.Region(RegionId.World.CA))
-                                mapState.addMarker(MarkerType.Pulse(), MarkerPosition.Region(RegionId.World.RU))
-                                mapState.addMarker(MarkerType.Pulse(), MarkerPosition.Region(RegionId.World.TR))
+                                mapState.addMarker(MarkerType.Pulse(text = "Deneme"), Anchor.Region(RegionId.World.US))
+                                mapState.addMarker(MarkerType.Pulse(text = "Hi"), Anchor.Region(RegionId.World.DK))
+                                mapState.addMarker(MarkerType.Pulse(text = "asd"), Anchor.Region(RegionId.World.CA))
+                                mapState.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.RU))
+                                mapState.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.TR))
 
                                 // Label sized to fit Russia's region bounds
-                                mapState.addMarker(MarkerType.Label("RUSSIA", color = 0xFF444444.toInt(), size = LabelSize.FitRegion), MarkerPosition.Region(RegionId.World.RU))
+                                mapState.addMarker(MarkerType.Label("RUSSIA", color = 0xFF444444.toInt(), size = LabelSize.FitRegion), Anchor.Region(RegionId.World.RU))
                                 // Label sized to fit Brazil's region bounds
-                                mapState.addMarker(MarkerType.Label("BRAZIL", color = 0xFF444444.toInt(), size = LabelSize.FitRegion), MarkerPosition.Region(RegionId.World.BR))
+                                mapState.addMarker(MarkerType.Label("BRAZIL", color = 0xFF444444.toInt(), size = LabelSize.FitRegion), Anchor.Region(RegionId.World.BR))
                                 // Label with explicit width, positioned on the map, rotated
-                                mapState.addMarker(MarkerType.Label("Atlantic Ocean", color = 0xFF1565C0.toInt(), size = LabelSize.Bounds(width = 80f)), MarkerPosition.Map { PointF(width * 0.38f, height * 0.48f) }, transform = MarkerTransform(rotation = -20f))
+                                mapState.addMarker(MarkerType.Label("Atlantic Ocean", color = 0xFF1565C0.toInt(), size = LabelSize.Bounds(width = 80f)), Anchor.Map {
+                                    PointF(width * 0.38f, height * 0.48f) }, transform = Transform(rotation = -20f))
                                 // Pulse marker translated away from region center
-                                mapState.addMarker(MarkerType.Pulse(text = "Offset"), MarkerPosition.Region(RegionId.World.AU), transform = MarkerTransform(translationX = 30f, translationY = -15f))
+                                mapState.addMarker(MarkerType.Pulse(text = "Offset"), Anchor.Region(RegionId.World.AU), transform = Transform(translationX = 30f, translationY = -15f))
+
+                                // --- Example shapes -----------------------------------------
+
+                                // Circle at the center of India
+                                mapState.addCircle(
+                                    position = Anchor.Region(RegionId.World.IN),
+                                    radius = 14f,
+                                    style = ShapeStyle(
+                                        fillColor = 0x6EF44336.toInt(),
+                                        strokeColor = 0xFFB71C1C.toInt(),
+                                        strokeWidth = 1.5f
+                                    )
+                                )
+
+                                // Rounded rectangle over Germany, rotated 15°
+                                mapState.addRectangle(
+                                    position = Anchor.Region(RegionId.World.DE),
+                                    width = 40f,
+                                    height = 20f,
+                                    cornerRadius = 4f,
+                                    style = ShapeStyle(
+                                        fillColor = 0x644CAF50.toInt(),
+                                        strokeColor = 0xFF1B5E20.toInt(),
+                                        strokeWidth = 1.5f
+                                    ),
+                                    transform = Transform(rotation = 15f)
+                                )
+
+                                // Triangle polygon over Brazil
+                                mapState.addPolygon(
+                                    position = Anchor.Region(RegionId.World.BR),
+                                    points = listOf(
+                                        PointF(0f, -18f),
+                                        PointF(16f, 12f),
+                                        PointF(-16f, 12f)
+                                    ),
+                                    style = ShapeStyle(
+                                        fillColor = 0x6EFFC107.toInt(),
+                                        strokeColor = 0xFFF57F17.toInt(),
+                                        strokeWidth = 1.5f
+                                    )
+                                )
+
+                                // Polyline "route" across the North Atlantic
+                                mapState.addPolyline(
+                                    position = Anchor.Map { PointF(width * 0.36f, height * 0.38f) },
+                                    points = listOf(
+                                        PointF(-50f,  10f),
+                                        PointF(-20f, -10f),
+                                        PointF( 15f,   0f),
+                                        PointF( 45f,  15f)
+                                    ),
+                                    style = ShapeStyle(
+                                        fillColor = 0x00000000,
+                                        strokeColor = 0xFF1565C0.toInt(),
+                                        strokeWidth = 2f
+                                    )
+                                )
                             }
                         )
                         

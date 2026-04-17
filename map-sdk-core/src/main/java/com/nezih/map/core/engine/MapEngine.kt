@@ -8,13 +8,16 @@ import androidx.annotation.ColorInt
 import com.nezih.map.core.model.MapData
 import com.nezih.map.core.model.MapMarker
 import com.nezih.map.core.model.MapRegion
-import com.nezih.map.core.model.MarkerPosition
-import com.nezih.map.core.model.MarkerTransform
+import com.nezih.map.core.model.MapShape
+import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.PositionScope
 import com.nezih.map.core.model.Region
 import com.nezih.map.core.model.SelectionMode
+import com.nezih.map.core.model.ShapeType
 import android.graphics.Region as AndroidRegion
+import kotlin.math.sqrt
 
 class MapEngine {
 
@@ -57,6 +60,31 @@ class MapEngine {
 
     var onMarkersChanged: (() -> Unit)? = null
 
+    private var nextShapeId = 0
+    private val _shapes = mutableListOf<MapShape>()
+    val shapes: List<MapShape>
+        get() = _shapes
+
+    /**
+     * Per-shape pre-computed render data. Computed once at add-time so the
+     * draw loop can stay allocation-free even with many shapes.
+     *
+     * - [path]      pre-built [Path] for polygon/polyline (null for circle/rect)
+     * - [localBounds] AABB in shape-local space (anchor at origin)
+     * - [cullRadius]  bounding-circle radius around the anchor (rotation-safe)
+     */
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    data class ShapeRenderData(
+        val path: Path?,
+        val localBounds: RectF,
+        val cullRadius: Float
+    )
+
+    private val shapeRenderCache = mutableMapOf<Int, ShapeRenderData>()
+    private val shapePositionCache = mutableMapOf<Int, PointF>()
+
+    var onShapesChanged: (() -> Unit)? = null
+
     var onSelectionChanged: ((List<Region>, Boolean) -> Unit)? = null
 
     fun setRegionColor(regionId: String, @ColorInt color: Int) {
@@ -83,6 +111,7 @@ class MapEngine {
         regionBounds.clear()
         mainlandBoundsCache.clear()
         markerPositionCache.clear()
+        shapePositionCache.clear()
         val data = mapData ?: return
 
         for (region in data.regions) {
@@ -230,15 +259,15 @@ class MapEngine {
 
     fun addMarker(
         type: MarkerType,
-        position: MarkerPosition,
-        transform: MarkerTransform = MarkerTransform.None
+        position: Anchor,
+        transform: Transform = Transform.None
     ): Int? {
         when (position) {
-            is MarkerPosition.Region -> {
+            is Anchor.Region -> {
                 val region = mapData?.regions?.find { it.id.equals(position.regionId, ignoreCase = true) } ?: return null
                 if (regionBounds[region] == null) return null
             }
-            is MarkerPosition.Map -> {
+            is Anchor.Map -> {
                 mapData ?: return null
             }
         }
@@ -264,6 +293,120 @@ class MapEngine {
         }
     }
 
+    fun addShape(
+        type: ShapeType,
+        position: Anchor,
+        transform: Transform = Transform.None
+    ): Int? {
+        when (position) {
+            is Anchor.Region -> {
+                val region = mapData?.regions?.find { it.id.equals(position.regionId, ignoreCase = true) } ?: return null
+                if (regionBounds[region] == null) return null
+            }
+            is Anchor.Map -> {
+                mapData ?: return null
+            }
+        }
+        val shape = MapShape(nextShapeId++, position, type, transform)
+        _shapes.add(shape)
+        shapeRenderCache[shape.id] = computeShapeRenderData(type)
+        shapePositionCache.remove(shape.id)
+        onShapesChanged?.invoke()
+        return shape.id
+    }
+
+    fun removeShape(shapeId: Int) {
+        if (_shapes.removeAll { it.id == shapeId }) {
+            shapeRenderCache.remove(shapeId)
+            shapePositionCache.remove(shapeId)
+            onShapesChanged?.invoke()
+        }
+    }
+
+    fun clearShapes() {
+        if (_shapes.isNotEmpty()) {
+            _shapes.clear()
+            shapeRenderCache.clear()
+            shapePositionCache.clear()
+            onShapesChanged?.invoke()
+        }
+    }
+
+    fun getShapeViewportPosition(shape: MapShape): PointF? {
+        shapePositionCache[shape.id]?.let { return it }
+        val data = mapData ?: return null
+        val result = when (val pos = shape.position) {
+            is Anchor.Region -> {
+                val bounds = getMainlandRegionBounds(pos.regionId) ?: return null
+                val scope = PositionScope(bounds.width(), bounds.height())
+                val point = pos.offset(scope)
+                PointF(bounds.left + point.x, bounds.top + point.y)
+            }
+            is Anchor.Map -> {
+                val scope = PositionScope(data.viewportWidth, data.viewportHeight)
+                pos.offset(scope)
+            }
+        }
+        shapePositionCache[shape.id] = result
+        return result
+    }
+
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    fun getShapeRenderData(shapeId: Int): ShapeRenderData? = shapeRenderCache[shapeId]
+
+    private fun computeShapeRenderData(type: ShapeType): ShapeRenderData {
+        return when (type) {
+            is ShapeType.Circle -> {
+                val r = type.radius
+                ShapeRenderData(
+                    path = null,
+                    localBounds = RectF(-r, -r, r, r),
+                    cullRadius = r
+                )
+            }
+            is ShapeType.Rectangle -> {
+                val hw = type.width / 2f
+                val hh = type.height / 2f
+                ShapeRenderData(
+                    path = null,
+                    localBounds = RectF(-hw, -hh, hw, hh),
+                    cullRadius = sqrt(hw * hw + hh * hh)
+                )
+            }
+            is ShapeType.Polygon -> {
+                val path = Path()
+                val bounds = RectF()
+                if (type.points.isNotEmpty()) {
+                    path.moveTo(type.points[0].x, type.points[0].y)
+                    for (i in 1 until type.points.size) {
+                        path.lineTo(type.points[i].x, type.points[i].y)
+                    }
+                    path.close()
+                    path.computeBounds(bounds, true)
+                }
+                ShapeRenderData(path = path, localBounds = bounds, cullRadius = boundsCullRadius(bounds))
+            }
+            is ShapeType.Polyline -> {
+                val path = Path()
+                val bounds = RectF()
+                if (type.points.isNotEmpty()) {
+                    path.moveTo(type.points[0].x, type.points[0].y)
+                    for (i in 1 until type.points.size) {
+                        path.lineTo(type.points[i].x, type.points[i].y)
+                    }
+                    path.computeBounds(bounds, true)
+                }
+                ShapeRenderData(path = path, localBounds = bounds, cullRadius = boundsCullRadius(bounds))
+            }
+        }
+    }
+
+    private fun boundsCullRadius(b: RectF): Float {
+        val mx = maxOf(kotlin.math.abs(b.left), kotlin.math.abs(b.right))
+        val my = maxOf(kotlin.math.abs(b.top), kotlin.math.abs(b.bottom))
+        return sqrt(mx * mx + my * my)
+    }
+
     fun getMainlandRegionBounds(regionId: String): RectF? {
         return mainlandBoundsCache[regionId.lowercase()]
     }
@@ -272,13 +415,13 @@ class MapEngine {
         markerPositionCache[marker.id]?.let { return it }
         val data = mapData ?: return null
         val result = when (val pos = marker.position) {
-            is MarkerPosition.Region -> {
+            is Anchor.Region -> {
                 val bounds = getMainlandRegionBounds(pos.regionId) ?: return null
                 val scope = PositionScope(bounds.width(), bounds.height())
                 val point = pos.offset(scope)
                 PointF(bounds.left + point.x, bounds.top + point.y)
             }
-            is MarkerPosition.Map -> {
+            is Anchor.Map -> {
                 val scope = PositionScope(data.viewportWidth, data.viewportHeight)
                 pos.offset(scope)
             }

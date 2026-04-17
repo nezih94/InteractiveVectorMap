@@ -11,10 +11,11 @@ import android.widget.Button
 import androidx.appcompat.app.AppCompatActivity
 import android.graphics.PointF
 import com.nezih.map.core.model.LabelSize
-import com.nezih.map.core.model.MarkerPosition
-import com.nezih.map.core.model.MarkerTransform
+import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.SelectionMode
+import com.nezih.map.core.model.ShapeStyle
 import com.nezih.map.data.world.World
 import com.nezih.map.core.provider.Maps
 import com.nezih.map.data.turkey.Turkey
@@ -37,20 +38,79 @@ class MainActivity : AppCompatActivity() {
 
         mapView.setMap(Maps.World) {
             applyRandomRegionColors(mapView)
-            mapView.addMarker(MarkerType.Pulse(text = "Deneme"), MarkerPosition.Region(RegionId.World.US))
-            mapView.addMarker(MarkerType.Pulse(text = "Hi"), MarkerPosition.Region(RegionId.World.DK))
-            mapView.addMarker(MarkerType.Pulse(text = "asd"), MarkerPosition.Region(RegionId.World.CA))
-            mapView.addMarker(MarkerType.Pulse(), MarkerPosition.Region(RegionId.World.RU))
-            mapView.addMarker(MarkerType.Pulse(), MarkerPosition.Region(RegionId.World.TR))
+            mapView.addMarker(MarkerType.Pulse(text = "Deneme"), Anchor.Region(RegionId.World.US))
+            mapView.addMarker(MarkerType.Pulse(text = "Hi"), Anchor.Region(RegionId.World.DK))
+            mapView.addMarker(MarkerType.Pulse(text = "asd"), Anchor.Region(RegionId.World.CA))
+            mapView.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.RU))
+            mapView.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.TR))
 
             // Label sized to fit Russia's region bounds
-            mapView.addMarker(MarkerType.Label("RUSSIA", color = Color.DKGRAY, size = LabelSize.FitRegion), MarkerPosition.Region(RegionId.World.RU))
+            mapView.addMarker(MarkerType.Label("RUSSIA", color = Color.DKGRAY, size = LabelSize.FitRegion), Anchor.Region(RegionId.World.RU))
             // Label sized to fit Brazil's region bounds
-            mapView.addMarker(MarkerType.Label("BRAZIL", color = Color.DKGRAY, size = LabelSize.FitRegion), MarkerPosition.Region(RegionId.World.BR))
+            mapView.addMarker(MarkerType.Label("BRAZIL", color = Color.DKGRAY, size = LabelSize.FitRegion), Anchor.Region(RegionId.World.BR))
             // Label with explicit width, positioned on the map, rotated
-            mapView.addMarker(MarkerType.Label("Atlantic Ocean", color = Color.BLUE, size = LabelSize.Bounds(width = 80f)), MarkerPosition.Map { PointF(width * 0.38f, height * 0.48f) }, transform = MarkerTransform(rotation = -20f))
+            mapView.addMarker(MarkerType.Label("Atlantic Ocean", color = Color.BLUE, size = LabelSize.Bounds(width = 80f)), Anchor.Map { PointF(width * 0.38f, height * 0.48f) }, transform = Transform(rotation = -20f))
             // Pulse marker translated away from region center
-            mapView.addMarker(MarkerType.Pulse(text = "Offset"), MarkerPosition.Region(RegionId.World.AU), transform = MarkerTransform(translationX = 30f, translationY = -15f))
+            mapView.addMarker(MarkerType.Pulse(text = "Offset"), Anchor.Region(RegionId.World.AU), transform = Transform(translationX = 30f, translationY = -15f))
+
+            // --- Example shapes ---------------------------------------------------------
+
+            // Circle at the center of India — semi-transparent red fill, darker stroke
+            mapView.addCircle(
+                position = Anchor.Region(RegionId.World.IN),
+                radius = 14f,
+                style = ShapeStyle(
+                    fillColor = Color.argb(110, 244, 67, 54),
+                    strokeColor = Color.rgb(183, 28, 28),
+                    strokeWidth = 1.5f
+                )
+            )
+
+            // Rounded rectangle over Germany, rotated 15°
+            mapView.addRectangle(
+                position = Anchor.Region(RegionId.World.DE),
+                width = 200f,
+                height = 20f,
+                cornerRadius = 0f,
+                style = ShapeStyle(
+                    fillColor = Color.argb(100, 76, 175, 80),
+                    strokeColor = Color.rgb(27, 94, 32),
+                    strokeWidth = 0.5f
+                ),
+                transform = Transform(rotation = 15f)
+            )
+
+            // Triangle polygon over Brazil — points are relative to the anchor
+            mapView.addPolygon(
+                position = Anchor.Region(RegionId.World.BR),
+                points = listOf(
+                    PointF(0f, -18f),
+                    PointF(16f, 12f),
+                    PointF(-16f, 12f)
+                ),
+                style = ShapeStyle(
+                    fillColor = Color.argb(110, 255, 193, 7),
+                    strokeColor = Color.rgb(245, 127, 23),
+                    strokeWidth = 1.5f
+                )
+            )
+
+            // Polyline "route" across the North Atlantic — anchor at a fraction
+            // of the map; points are relative to that anchor.
+            mapView.addPolyline(
+                position = Anchor.Map { PointF(width * 0.36f, height * 0.38f) },
+                points = listOf(
+                    PointF(-50f,  10f),
+                    PointF(-20f, -10f),
+                    PointF( 15f,   0f),
+                    PointF( 45f,  15f)
+                ),
+                style = ShapeStyle(
+                    fillColor = Color.TRANSPARENT,
+                    strokeColor = Color.rgb(21, 101, 192),
+                    strokeWidth = 2f
+                )
+            )
         }
         mapView.selectionMode = SelectionMode.Multiple
 

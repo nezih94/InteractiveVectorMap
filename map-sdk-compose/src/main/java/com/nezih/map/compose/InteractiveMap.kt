@@ -7,14 +7,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
+import androidx.compose.animation.Animatable
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposePath
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
@@ -30,21 +33,23 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.withFrameNanos
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import com.nezih.map.core.engine.MapEngine
 import com.nezih.map.core.model.LabelSize
-import com.nezih.map.core.model.MarkerPosition
-import com.nezih.map.core.model.MarkerTransform
+import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
-import com.nezih.map.core.model.PulseDrawable
 import com.nezih.map.core.model.Region
 import com.nezih.map.core.model.MapData
 import com.nezih.map.core.model.SelectionMode
+import com.nezih.map.core.model.ShapeStyle
+import com.nezih.map.core.model.ShapeType
+import androidx.compose.ui.geometry.Size as ComposeSize
 import com.nezih.map.core.provider.MapProvider
 import android.graphics.Matrix as AndroidMatrix
 import android.graphics.RectF
@@ -94,20 +99,22 @@ class InteractiveMapState(
     internal var regionColorOverrides by mutableStateOf<Map<String, Color>>(emptyMap())
 
     internal var markerRevision by mutableIntStateOf(0)
-    internal var overlayAnimationTick by mutableIntStateOf(0)
-    internal var isOverlayAnimating by mutableStateOf(false)
+    internal var shapeRevision by mutableIntStateOf(0)
     internal var context: android.content.Context? = null
 
-    // Resolved drawable per marker ID (null = text-only marker)
+    /**
+     * Compose-Path mirrors of the engine's pre-built android.graphics.Path objects
+     * for polygons/polylines. Built once at add-time so the draw loop can stay
+     * allocation-free even with thousands of shapes.
+     */
+    internal val composeShapePathCache = mutableMapOf<Int, androidx.compose.ui.graphics.Path>()
+
+    // Resolved drawable per marker ID (null = text-only marker or Compose-native Pulse)
     internal val resolvedDrawables = mutableMapOf<Int, android.graphics.drawable.Drawable?>()
 
     private fun resolveDrawable(type: MarkerType): android.graphics.drawable.Drawable? {
         return when (type) {
-            is MarkerType.Pulse -> {
-                val ctx = context ?: return null
-                val sizePx = (32 * ctx.resources.displayMetrics.density).toInt()
-                PulseDrawable(type.color, sizePx = sizePx)
-            }
+            is MarkerType.Pulse -> null
             is MarkerType.Custom -> type.drawable
             is MarkerType.Label -> null
         }
@@ -115,33 +122,85 @@ class InteractiveMapState(
 
     fun addMarker(
         type: MarkerType,
-        position: MarkerPosition,
-        transform: MarkerTransform = MarkerTransform.None
+        position: Anchor,
+        transform: Transform = Transform.None
     ): Int? {
         val engine = mapEngine ?: return null
         val resolved = resolveDrawable(type)
         val markerId = engine.addMarker(type, position, transform) ?: return null
         resolvedDrawables[markerId] = resolved
         markerRevision++
-        if (resolved is PulseDrawable) isOverlayAnimating = true
         return markerId
     }
 
     fun removeMarker(markerId: Int) {
-        val wasAnimated = resolvedDrawables[markerId] is PulseDrawable
         resolvedDrawables.remove(markerId)
         mapEngine?.removeMarker(markerId)
         markerRevision++
-        if (wasAnimated) {
-            isOverlayAnimating = resolvedDrawables.values.any { it is PulseDrawable }
-        }
     }
 
     fun clearMarkers() {
         resolvedDrawables.clear()
         mapEngine?.clearMarkers()
         markerRevision++
-        isOverlayAnimating = false
+    }
+
+    fun addShape(
+        type: ShapeType,
+        position: Anchor,
+        transform: Transform = Transform.None
+    ): Int? {
+        val engine = mapEngine ?: return null
+        val id = engine.addShape(type, position, transform) ?: return null
+        // Mirror the engine's pre-built path into a Compose Path so the draw loop
+        // never has to convert per-frame.
+        engine.getShapeRenderData(id)?.path?.let { androidPath ->
+            composeShapePathCache[id] = androidPath.asComposePath()
+        }
+        shapeRevision++
+        return id
+    }
+
+    fun addCircle(
+        position: Anchor,
+        radius: Float,
+        style: ShapeStyle = ShapeStyle(),
+        transform: Transform = Transform.None
+    ): Int? = addShape(ShapeType.Circle(radius, style), position, transform)
+
+    fun addRectangle(
+        position: Anchor,
+        width: Float,
+        height: Float,
+        cornerRadius: Float = 0f,
+        style: ShapeStyle = ShapeStyle(),
+        transform: Transform = Transform.None
+    ): Int? = addShape(ShapeType.Rectangle(width, height, cornerRadius, style), position, transform)
+
+    fun addPolygon(
+        position: Anchor,
+        points: List<android.graphics.PointF>,
+        style: ShapeStyle = ShapeStyle(),
+        transform: Transform = Transform.None
+    ): Int? = addShape(ShapeType.Polygon(points, style), position, transform)
+
+    fun addPolyline(
+        position: Anchor,
+        points: List<android.graphics.PointF>,
+        style: ShapeStyle = ShapeStyle(),
+        transform: Transform = Transform.None
+    ): Int? = addShape(ShapeType.Polyline(points, style), position, transform)
+
+    fun removeShape(shapeId: Int) {
+        composeShapePathCache.remove(shapeId)
+        mapEngine?.removeShape(shapeId)
+        shapeRevision++
+    }
+
+    fun clearShapes() {
+        composeShapePathCache.clear()
+        mapEngine?.clearShapes()
+        shapeRevision++
     }
 
     fun setRegionColor(regionId: String, color: Color) {
@@ -309,25 +368,37 @@ fun InteractiveMap(
     val mapEngine = remember { MapEngine() }
     val coroutineScope = rememberCoroutineScope()
     
-    val selectedIds = state.selectedRegions.map { it.id }.toSet()
-    val colorOverrides = state.regionColorOverrides
-    val regionColors = md.regions.associate { region ->
-        key(region.id) {
-            val override = colorOverrides[region.id]
-            val isSelected = selectedIds.contains(region.id)
-            val targetColor = override ?: if (isSelected) selectedColor else defaultColor
+    // One Animatable<Color> per region, allocated once per map. Colors are resolved
+    // outside composition via snapshotFlow so that selection/override changes only
+    // redraw the content Canvas — they do not recompose InteractiveMap.
+    val regionColorAnimatables = remember(md) {
+        md.regions.associate { it.id to Animatable(defaultColor) }
+    }
 
-            val doAnimate = state.animateNextSelection && override == null
-            val color by animateColorAsState(
-                targetValue = targetColor,
-                animationSpec = if (doAnimate) tween(state.animationDurationMs.toInt()) else snap(),
-                label = "colorAnim_${region.id}"
+    LaunchedEffect(md, selectedColor, defaultColor) {
+        snapshotFlow {
+            Triple(
+                state.selectedRegions.mapTo(HashSet(state.selectedRegions.size)) { it.id },
+                state.regionColorOverrides,
+                state.animateNextSelection
             )
-
-            region.id to color
+        }.collect { (selectedIds, overrides, animate) ->
+            val durationMs = state.animationDurationMs.toInt()
+            for (region in md.regions) {
+                val animatable = regionColorAnimatables[region.id] ?: continue
+                val override = overrides[region.id]
+                val target = override
+                    ?: if (region.id in selectedIds) selectedColor else defaultColor
+                if (animatable.targetValue == target) continue
+                val shouldAnimate = animate && override == null
+                launch {
+                    if (shouldAnimate) animatable.animateTo(target, tween(durationMs))
+                    else animatable.snapTo(target)
+                }
+            }
         }
     }
-    
+
     state.mapEngine = mapEngine
     mapEngine.selectionMode = state.selectionMode
     
@@ -343,16 +414,6 @@ fun InteractiveMap(
         true
     }
 
-    // Continuously invalidate overlay when animated drawables are present
-    if (state.isOverlayAnimating) {
-        LaunchedEffect(Unit) {
-            while (true) {
-                withFrameNanos { }
-                state.overlayAnimationTick++
-            }
-        }
-    }
-
     val mapSizeModifier = remember(md.viewportWidth, md.viewportHeight) {
         MapSizeModifier(md.viewportWidth, md.viewportHeight)
     }
@@ -360,6 +421,18 @@ fun InteractiveMap(
     val textPaint = remember { TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val labelPaint = remember { TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val overlayMatrix = remember { AndroidMatrix() }
+
+    // Compose-native pulse animation. Reading pulseFraction inside a draw lambda
+    // causes a draw-phase invalidation (redraw only, no recomposition).
+    val pulseTransition = rememberInfiniteTransition(label = "pulse")
+    val pulseFraction by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing)
+        ),
+        label = "pulseFraction"
+    )
 
     Box(
         modifier = modifier
@@ -415,7 +488,7 @@ fun InteractiveMap(
                 transform(m)
             }) {
                 md.regions.forEach { region ->
-                    val color = regionColors[region.id] ?: defaultColor
+                    val color = regionColorAnimatables[region.id]?.value ?: defaultColor
                     val pathsToDraw = state.composePathCache[region.id] ?: emptyList()
                     pathsToDraw.forEach { composePath ->
                         drawPath(path = composePath, color = color)
@@ -424,6 +497,119 @@ fun InteractiveMap(
                             color = borderColor,
                             style = Stroke(width = 1f / state.scale)
                         )
+                    }
+                }
+
+                // Shapes — drawn in viewport space so they scale with the map.
+                // Cull radius + visible-rect test culls off-screen shapes; per-shape
+                // path/bounds are pre-computed in the engine, no per-frame allocation.
+                state.shapeRevision
+                if (mapEngine.shapes.isNotEmpty()) {
+                    val visRect = RectF(0f, 0f, size.width, size.height)
+                    val viewToViewport = AndroidMatrix()
+                    val fullM = AndroidMatrix(viewportToViewMatrix)
+                    fullM.postScale(state.scale, state.scale, center.x, center.y)
+                    fullM.postTranslate(state.offset.x, state.offset.y)
+                    fullM.invert(viewToViewport)
+                    viewToViewport.mapRect(visRect)
+
+                    for (shape in mapEngine.shapes) {
+                        val anchor = mapEngine.getShapeViewportPosition(shape) ?: continue
+                        val render = mapEngine.getShapeRenderData(shape.id) ?: continue
+                        val dx = anchor.x + shape.transform.translationX
+                        val dy = anchor.y + shape.transform.translationY
+                        val r = render.cullRadius
+                        if (dx + r < visRect.left || dx - r > visRect.right ||
+                            dy + r < visRect.top || dy - r > visRect.bottom) continue
+
+                        withTransform({
+                            translate(dx, dy)
+                            if (shape.transform.rotation != 0f) rotate(shape.transform.rotation, pivot = Offset.Zero)
+                        }) {
+                            when (val type = shape.type) {
+                                is ShapeType.Circle -> {
+                                    val s = type.style
+                                    if (Color(s.fillColor).alpha > 0f) {
+                                        drawCircle(
+                                            color = Color(s.fillColor),
+                                            radius = type.radius,
+                                            center = Offset.Zero
+                                        )
+                                    }
+                                    if (s.strokeWidth > 0f && Color(s.strokeColor).alpha > 0f) {
+                                        drawCircle(
+                                            color = Color(s.strokeColor),
+                                            radius = type.radius,
+                                            center = Offset.Zero,
+                                            style = Stroke(width = s.strokeWidth)
+                                        )
+                                    }
+                                }
+                                is ShapeType.Rectangle -> {
+                                    val hw = type.width / 2f
+                                    val hh = type.height / 2f
+                                    val s = type.style
+                                    val cr = type.cornerRadius
+                                    val topLeft = Offset(-hw, -hh)
+                                    val rectSize = ComposeSize(type.width, type.height)
+                                    if (Color(s.fillColor).alpha > 0f) {
+                                        if (cr > 0f) drawRoundRect(
+                                            color = Color(s.fillColor),
+                                            topLeft = topLeft,
+                                            size = rectSize,
+                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr)
+                                        ) else drawRect(
+                                            color = Color(s.fillColor),
+                                            topLeft = topLeft,
+                                            size = rectSize
+                                        )
+                                    }
+                                    if (s.strokeWidth > 0f && Color(s.strokeColor).alpha > 0f) {
+                                        if (cr > 0f) drawRoundRect(
+                                            color = Color(s.strokeColor),
+                                            topLeft = topLeft,
+                                            size = rectSize,
+                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr),
+                                            style = Stroke(width = s.strokeWidth)
+                                        ) else drawRect(
+                                            color = Color(s.strokeColor),
+                                            topLeft = topLeft,
+                                            size = rectSize,
+                                            style = Stroke(width = s.strokeWidth)
+                                        )
+                                    }
+                                }
+                                is ShapeType.Polygon -> {
+                                    val path = state.composeShapePathCache[shape.id]
+                                    if (path != null) {
+                                        val s = type.style
+                                        if (Color(s.fillColor).alpha > 0f) {
+                                            drawPath(path = path, color = Color(s.fillColor))
+                                        }
+                                        if (s.strokeWidth > 0f && Color(s.strokeColor).alpha > 0f) {
+                                            drawPath(
+                                                path = path,
+                                                color = Color(s.strokeColor),
+                                                style = Stroke(width = s.strokeWidth)
+                                            )
+                                        }
+                                    }
+                                }
+                                is ShapeType.Polyline -> {
+                                    val path = state.composeShapePathCache[shape.id]
+                                    if (path != null) {
+                                        val s = type.style
+                                        if (s.strokeWidth > 0f && Color(s.strokeColor).alpha > 0f) {
+                                            drawPath(
+                                                path = path,
+                                                color = Color(s.strokeColor),
+                                                style = Stroke(width = s.strokeWidth)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -466,7 +652,7 @@ fun InteractiveMap(
                             nCanvas.restore()
                         }
                         is LabelSize.FitRegion -> {
-                            val regionPos = marker.position as? MarkerPosition.Region ?: continue
+                            val regionPos = marker.position as? Anchor.Region ?: continue
                             val bounds = mapEngine.getMainlandRegionBounds(regionPos.regionId) ?: continue
                             labelPaint.textSize = 30f
                             val measuredWidth = labelPaint.measureText(label.text)
@@ -488,7 +674,6 @@ fun InteractiveMap(
         // Overlay layer — markers and future animated drawables; redraws independently
         Canvas(modifier = Modifier.matchParentSize()) {
             state.markerRevision
-            state.overlayAnimationTick
 
             val viewportToViewMatrix = mapEngine.getViewportMatrix(size.width, size.height)
             overlayMatrix.set(viewportToViewMatrix)
@@ -496,17 +681,23 @@ fun InteractiveMap(
             overlayMatrix.postTranslate(state.offset.x, state.offset.y)
 
             val displayMetrics = context.resources.displayMetrics
+            val pulseSizePx = 32f * displayMetrics.density
             for (marker in mapEngine.markers) {
                 if (marker.type is MarkerType.Label) continue
                 if (!state.resolvedDrawables.containsKey(marker.id)) continue
                 val drawable = state.resolvedDrawables[marker.id]
+                val isPulse = marker.type is MarkerType.Pulse
                 val pos = mapEngine.getMarkerViewportPosition(marker) ?: continue
                 val pts = floatArrayOf(pos.x + marker.transform.translationX, pos.y + marker.transform.translationY)
                 overlayMatrix.mapPoints(pts)
                 val screenX = pts[0]
                 val screenY = pts[1]
 
-                val margin = maxOf(drawable?.intrinsicWidth ?: 0, drawable?.intrinsicHeight ?: 0).toFloat()
+                val margin = when {
+                    drawable != null -> maxOf(drawable.intrinsicWidth, drawable.intrinsicHeight).toFloat()
+                    isPulse -> pulseSizePx
+                    else -> 0f
+                }
                 if (screenX + margin < 0 || screenX - margin > size.width ||
                     screenY + margin < 0 || screenY - margin > size.height) continue
 
@@ -524,6 +715,22 @@ fun InteractiveMap(
                         (screenY + h / 2f).toInt()
                     )
                     drawable.draw(nativeCanvas)
+                } else if (isPulse) {
+                    val pulseType = marker.type as MarkerType.Pulse
+                    val pulseColor = Color(pulseType.color)
+                    val maxRadius = pulseSizePx / 2f
+                    val centerRadius = maxRadius * 0.3f
+                    val pulseRadius = centerRadius + (maxRadius - centerRadius) * pulseFraction
+                    drawCircle(
+                        color = pulseColor.copy(alpha = (1f - pulseFraction) * (150f / 255f)),
+                        radius = pulseRadius,
+                        center = Offset(screenX, screenY)
+                    )
+                    drawCircle(
+                        color = pulseColor,
+                        radius = centerRadius,
+                        center = Offset(screenX, screenY)
+                    )
                 }
 
                 val overlayText: String?
@@ -542,7 +749,11 @@ fun InteractiveMap(
                     )
                     textPaint.typeface = overlayTypeface
                     textPaint.textAlign = android.graphics.Paint.Align.CENTER
-                    val textY = if (drawable != null) screenY + textPaint.textSize else screenY + textPaint.textSize / 3f
+                    val textY = when {
+                        drawable != null -> screenY + textPaint.textSize
+                        isPulse -> screenY + textPaint.textSize + pulseSizePx / 2f
+                        else -> screenY + textPaint.textSize / 3f
+                    }
                     nativeCanvas.drawText(overlayText, screenX, textY, textPaint)
                 }
                 nativeCanvas.restore()

@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
@@ -21,12 +22,14 @@ import androidx.annotation.ColorInt
 import com.nezih.map.core.engine.MapEngine
 import com.nezih.map.core.model.MapData
 import com.nezih.map.core.model.LabelSize
-import com.nezih.map.core.model.MarkerPosition
-import com.nezih.map.core.model.MarkerTransform
+import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.PulseDrawable
 import com.nezih.map.core.model.Region
 import com.nezih.map.core.model.SelectionMode
+import com.nezih.map.core.model.ShapeStyle
+import com.nezih.map.core.model.ShapeType
 import com.nezih.map.core.provider.MapProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -395,8 +398,8 @@ class MapView @JvmOverloads constructor(
 
     fun addMarker(
         type: MarkerType,
-        position: MarkerPosition,
-        transform: MarkerTransform = MarkerTransform.None
+        position: Anchor,
+        transform: Transform = Transform.None
     ): Int? {
         val resolved = resolveDrawable(type)
         val markerId = mapEngine.addMarker(type, position, transform) ?: return null
@@ -416,6 +419,56 @@ class MapView @JvmOverloads constructor(
         resolvedDrawables.remove(markerId)?.let(::releaseDrawable)
         mapEngine.removeMarker(markerId)
         mapOverlayView.invalidate()
+    }
+
+    fun addShape(
+        type: ShapeType,
+        position: Anchor,
+        transform: Transform = Transform.None
+    ): Int? {
+        val id = mapEngine.addShape(type, position, transform) ?: return null
+        mapContentView.invalidate()
+        return id
+    }
+
+    fun addCircle(
+        position: Anchor,
+        radius: Float,
+        style: ShapeStyle = ShapeStyle(),
+        transform: Transform = Transform.None
+    ): Int? = addShape(ShapeType.Circle(radius, style), position, transform)
+
+    fun addRectangle(
+        position: Anchor,
+        width: Float,
+        height: Float,
+        cornerRadius: Float = 0f,
+        style: ShapeStyle = ShapeStyle(),
+        transform: Transform = Transform.None
+    ): Int? = addShape(ShapeType.Rectangle(width, height, cornerRadius, style), position, transform)
+
+    fun addPolygon(
+        position: Anchor,
+        points: List<PointF>,
+        style: ShapeStyle = ShapeStyle(),
+        transform: Transform = Transform.None
+    ): Int? = addShape(ShapeType.Polygon(points, style), position, transform)
+
+    fun addPolyline(
+        position: Anchor,
+        points: List<PointF>,
+        style: ShapeStyle = ShapeStyle(),
+        transform: Transform = Transform.None
+    ): Int? = addShape(ShapeType.Polyline(points, style), position, transform)
+
+    fun removeShape(shapeId: Int) {
+        mapEngine.removeShape(shapeId)
+        mapContentView.invalidate()
+    }
+
+    fun clearShapes() {
+        mapEngine.clearShapes()
+        mapContentView.invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -557,6 +610,11 @@ class MapView @JvmOverloads constructor(
 
         private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
+        // Reused per-frame to keep the shape draw loop allocation-free.
+        private val shapeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val shapeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val visibleViewportRect = RectF()
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val data = mapEngine.mapData ?: return
@@ -574,6 +632,90 @@ class MapView @JvmOverloads constructor(
                 for (path in region.paths) {
                     canvas.drawPath(path, regionPaint)
                     canvas.drawPath(path, strokePaint)
+                }
+            }
+
+            // Shapes — drawn in viewport space so they scale with the map.
+            // Visible viewport rect is computed once per frame; per-shape culling uses
+            // a rotation-safe bounding-circle vs visible-rect test.
+            if (mapEngine.shapes.isNotEmpty()) {
+                visibleViewportRect.set(0f, 0f, width.toFloat(), height.toFloat())
+                viewToViewportMatrix.mapRect(visibleViewportRect)
+
+                for (shape in mapEngine.shapes) {
+                    val anchor = mapEngine.getShapeViewportPosition(shape) ?: continue
+                    val render = mapEngine.getShapeRenderData(shape.id) ?: continue
+                    val dx = anchor.x + shape.transform.translationX
+                    val dy = anchor.y + shape.transform.translationY
+
+                    val r = render.cullRadius
+                    if (dx + r < visibleViewportRect.left ||
+                        dx - r > visibleViewportRect.right ||
+                        dy + r < visibleViewportRect.top ||
+                        dy - r > visibleViewportRect.bottom) continue
+
+                    canvas.save()
+                    canvas.translate(dx, dy)
+                    if (shape.transform.rotation != 0f) canvas.rotate(shape.transform.rotation)
+
+                    when (val type = shape.type) {
+                        is ShapeType.Circle -> {
+                            val s = type.style
+                            if (Color.alpha(s.fillColor) != 0) {
+                                shapeFillPaint.color = s.fillColor
+                                canvas.drawCircle(0f, 0f, type.radius, shapeFillPaint)
+                            }
+                            if (s.strokeWidth > 0f && Color.alpha(s.strokeColor) != 0) {
+                                shapeStrokePaint.color = s.strokeColor
+                                shapeStrokePaint.strokeWidth = s.strokeWidth
+                                canvas.drawCircle(0f, 0f, type.radius, shapeStrokePaint)
+                            }
+                        }
+                        is ShapeType.Rectangle -> {
+                            val hw = type.width / 2f
+                            val hh = type.height / 2f
+                            val s = type.style
+                            val cr = type.cornerRadius
+                            if (Color.alpha(s.fillColor) != 0) {
+                                shapeFillPaint.color = s.fillColor
+                                if (cr > 0f) canvas.drawRoundRect(-hw, -hh, hw, hh, cr, cr, shapeFillPaint)
+                                else canvas.drawRect(-hw, -hh, hw, hh, shapeFillPaint)
+                            }
+                            if (s.strokeWidth > 0f && Color.alpha(s.strokeColor) != 0) {
+                                shapeStrokePaint.color = s.strokeColor
+                                shapeStrokePaint.strokeWidth = s.strokeWidth
+                                if (cr > 0f) canvas.drawRoundRect(-hw, -hh, hw, hh, cr, cr, shapeStrokePaint)
+                                else canvas.drawRect(-hw, -hh, hw, hh, shapeStrokePaint)
+                            }
+                        }
+                        is ShapeType.Polygon -> {
+                            val path = render.path
+                            if (path != null) {
+                                val s = type.style
+                                if (Color.alpha(s.fillColor) != 0) {
+                                    shapeFillPaint.color = s.fillColor
+                                    canvas.drawPath(path, shapeFillPaint)
+                                }
+                                if (s.strokeWidth > 0f && Color.alpha(s.strokeColor) != 0) {
+                                    shapeStrokePaint.color = s.strokeColor
+                                    shapeStrokePaint.strokeWidth = s.strokeWidth
+                                    canvas.drawPath(path, shapeStrokePaint)
+                                }
+                            }
+                        }
+                        is ShapeType.Polyline -> {
+                            val path = render.path
+                            if (path != null) {
+                                val s = type.style
+                                if (s.strokeWidth > 0f && Color.alpha(s.strokeColor) != 0) {
+                                    shapeStrokePaint.color = s.strokeColor
+                                    shapeStrokePaint.strokeWidth = s.strokeWidth
+                                    canvas.drawPath(path, shapeStrokePaint)
+                                }
+                            }
+                        }
+                    }
+                    canvas.restore()
                 }
             }
 
@@ -614,7 +756,7 @@ class MapView @JvmOverloads constructor(
                         canvas.restore()
                     }
                     is LabelSize.FitRegion -> {
-                        val regionPos = marker.position as? MarkerPosition.Region ?: continue
+                        val regionPos = marker.position as? Anchor.Region ?: continue
                         val bounds = mapEngine.getMainlandRegionBounds(regionPos.regionId) ?: continue
                         labelPaint.textSize = 30f
                         val measuredWidth = labelPaint.measureText(label.text)
