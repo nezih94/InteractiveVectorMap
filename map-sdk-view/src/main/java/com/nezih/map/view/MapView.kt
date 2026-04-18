@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
@@ -408,6 +407,18 @@ class MapView @JvmOverloads constructor(
         mapContentView.invalidate()
     }
 
+    fun hideRegion(regionId: String, animate: Boolean = true): Boolean {
+        val removed = mapEngine.hideRegion(regionId, animate)
+        if (removed) invalidateViews()
+        return removed
+    }
+
+    fun showRegion(regionId: String): Boolean {
+        val restored = mapEngine.showRegion(regionId)
+        if (restored) invalidateViews()
+        return restored
+    }
+
     private fun resolveDrawable(type: MarkerType): Drawable? {
         return when (type) {
             is MarkerType.Pulse -> {
@@ -685,6 +696,7 @@ class MapView @JvmOverloads constructor(
             canvas.concat(fullMatrix)
 
             for (region in data.regions) {
+                if (mapEngine.isRegionHidden(region.id)) continue
                 val isSelected = mapEngine.selectedRegions.contains(region)
                 val color = regionColors[region.id] ?: if (isSelected) selectedColor else defaultColor
                 regionPaint.color = color

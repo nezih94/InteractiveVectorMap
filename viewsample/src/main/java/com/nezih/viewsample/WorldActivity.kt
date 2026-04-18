@@ -47,6 +47,7 @@ class WorldActivity : AppCompatActivity() {
         Color.parseColor("#8E24AA")
     )
     private var highlightIndex = 0
+    private val hiddenRegionIds = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -149,6 +150,17 @@ class WorldActivity : AppCompatActivity() {
         }
         findViewById<MaterialButton>(R.id.btnClearSelected).setOnClickListener {
             mapView.clearSelection()
+        }
+        findViewById<MaterialButton>(R.id.btnHideSelected).setOnClickListener {
+            val selected = mapView.selectedRegions
+            if (selected.isEmpty()) return@setOnClickListener
+            selected.forEach {
+                if (mapView.hideRegion(it.id)) hiddenRegionIds.add(it.id)
+            }
+        }
+        findViewById<MaterialButton>(R.id.btnShowAll).setOnClickListener {
+            hiddenRegionIds.forEach { mapView.showRegion(it) }
+            hiddenRegionIds.clear()
         }
 
         findViewById<MaterialButton>(R.id.btnClearColors).setOnClickListener {

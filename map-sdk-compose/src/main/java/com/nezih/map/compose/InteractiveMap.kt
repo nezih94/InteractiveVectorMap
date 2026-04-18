@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.core.tween
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -104,6 +103,7 @@ class InteractiveMapState(
     internal var markerRevision by mutableIntStateOf(0)
     internal var shapeRevision by mutableIntStateOf(0)
     internal var pathRevision by mutableIntStateOf(0)
+    internal var hiddenRegions by mutableStateOf<Set<String>>(emptySet())
     internal var context: android.content.Context? = null
 
     /**
@@ -294,6 +294,20 @@ class InteractiveMapState(
         mapEngine?.clearSelection(animate)
     }
 
+    fun hideRegion(regionId: String, animate: Boolean = true): Boolean {
+        val engine = mapEngine ?: return false
+        val removed = engine.hideRegion(regionId, animate)
+        if (removed) hiddenRegions = engine.hiddenRegions
+        return removed
+    }
+
+    fun showRegion(regionId: String): Boolean {
+        val engine = mapEngine ?: return false
+        val restored = engine.showRegion(regionId)
+        if (restored) hiddenRegions = engine.hiddenRegions
+        return restored
+    }
+
     suspend fun zoomTo(ratio: Float, smooth: Boolean = true) {
         val maxMapZoom = maxZoom
         val animDuration = animationDurationMs
@@ -473,6 +487,7 @@ fun InteractiveMap(
         }
         mapEngine.mapData = md
         state.mapData = md
+        state.hiddenRegions = emptySet()
         state.syncComposeMapPathCachesFromEngine()
         mapEngine.onSelectionChanged = { regions, animate ->
             state.animateNextSelection = animate
@@ -568,7 +583,9 @@ fun InteractiveMap(
                 m.setFrom(viewportToViewMatrix)
                 transform(m)
             }) {
+                val hidden = state.hiddenRegions
                 md.regions.forEach { region ->
+                    if (region.id in hidden) return@forEach
                     val color = regionColorAnimatables[region.id]?.value ?: defaultColor
                     val pathsToDraw = state.composePathCache[region.id] ?: emptyList()
                     pathsToDraw.forEach { composePath ->

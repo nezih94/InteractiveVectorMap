@@ -198,6 +198,22 @@
                     android:text="Connect selected" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnHideSelected"
+                    style="@style/ActionButtonFilledTonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Hide selected" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShowAll"
+                    style="@style/ActionButtonFilledTonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Show all" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnClearSelected"
                     style="@style/ActionButtonFilledOutlined"
                     android:layout_width="wrap_content"

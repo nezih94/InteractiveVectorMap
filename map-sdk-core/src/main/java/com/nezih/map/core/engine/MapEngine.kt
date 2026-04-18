@@ -32,6 +32,7 @@ class MapEngine {
             if (field == value) return
             field = value
             _selectedRegions.clear()
+            _hiddenRegions.clear()
             computeRegions()
         }
 
@@ -49,6 +50,33 @@ class MapEngine {
         get() = _selectedRegions.toSet()
 
     private val _selectedRegions = mutableSetOf<MapRegion>()
+
+    private val _hiddenRegions = mutableSetOf<String>()
+    val hiddenRegions: Set<String>
+        get() = _hiddenRegions.toSet()
+
+    var onRegionVisibilityChanged: ((String, Boolean) -> Unit)? = null
+
+    fun isRegionHidden(regionId: String): Boolean =
+        _hiddenRegions.contains(regionId.lowercase())
+
+    fun hideRegion(regionId: String, animate: Boolean = true): Boolean {
+        val region = mapData?.regions?.find { it.id.equals(regionId, ignoreCase = true) } ?: return false
+        val key = region.id.lowercase()
+        if (!_hiddenRegions.add(key)) return false
+        val wasSelected = _selectedRegions.remove(region)
+        onRegionVisibilityChanged?.invoke(region.id, false)
+        if (wasSelected) notifySelectionChanged(animate)
+        return true
+    }
+
+    fun showRegion(regionId: String): Boolean {
+        val region = mapData?.regions?.find { it.id.equals(regionId, ignoreCase = true) } ?: return false
+        val key = region.id.lowercase()
+        if (!_hiddenRegions.remove(key)) return false
+        onRegionVisibilityChanged?.invoke(region.id, true)
+        return true
+    }
 
     private val regionPaths = mutableMapOf<MapRegion, List<Path>>()
     private val regionBounds = mutableMapOf<MapRegion, RectF>()
@@ -176,6 +204,7 @@ class MapEngine {
         
         // Check bounds first for optimization
         for (region in data.regions) {
+            if (_hiddenRegions.contains(region.id.lowercase())) continue
             val bounds = regionBounds[region] ?: continue
             if (!bounds.contains(x, y)) continue
             
@@ -235,7 +264,8 @@ class MapEngine {
 
     fun selectRegion(regionId: String, animate: Boolean = true): Boolean {
         val mapRegion = mapData?.regions?.find { it.id.equals(regionId, ignoreCase = true) } ?: return false
-        
+        if (_hiddenRegions.contains(mapRegion.id.lowercase())) return false
+
         when (selectionMode) {
             SelectionMode.Single -> {
                 if (_selectedRegions.size == 1 && _selectedRegions.contains(mapRegion)) return false
