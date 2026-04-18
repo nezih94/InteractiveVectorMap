@@ -4,12 +4,14 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.view.animation.LinearInterpolator
 import android.text.TextPaint
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -23,6 +25,8 @@ import com.nezih.map.core.engine.MapEngine
 import com.nezih.map.core.model.MapData
 import com.nezih.map.core.model.LabelSize
 import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.PathEndpoint
+import com.nezih.map.core.model.PathStyle
 import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.PulseDrawable
@@ -93,6 +97,27 @@ class MapView @JvmOverloads constructor(
     private val resolvedDrawables = mutableMapOf<Int, Drawable?>()
 
     private var loadJob: Job? = null
+
+    // Continuous frame-tick used to animate dashed paths (marching ants).
+    // Started only while at least one path has a dashAnimation set; the
+    // listener simply triggers a redraw — phase is computed from system time
+    // in MapContentView so each path can have its own cycle period.
+    private val dashPhaseAnimator: ValueAnimator =
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { mapContentView.invalidate() }
+        }
+
+    private fun syncDashPhaseAnimator() {
+        val needsTick = mapEngine.paths.any { it.style.dashAnimation != null }
+        if (needsTick) {
+            if (!dashPhaseAnimator.isStarted) dashPhaseAnimator.start()
+        } else {
+            if (dashPhaseAnimator.isStarted) dashPhaseAnimator.cancel()
+        }
+    }
 
     private val mapContentView = MapContentView(context)
     private val mapOverlayView = MapOverlayView(context)
@@ -471,6 +496,37 @@ class MapView @JvmOverloads constructor(
         mapContentView.invalidate()
     }
 
+    /**
+     * Add a curved (or straight) line between two endpoints. See
+     * [com.nezih.map.core.engine.MapEngine.addPath] for the full contract.
+     *
+     * Setting [PathStyle.dashAnimation] starts a continuous frame-tick on
+     * this view so the dash phase advances visibly.
+     */
+    fun addPath(
+        from: PathEndpoint,
+        to: PathEndpoint,
+        style: PathStyle = PathStyle(),
+        curvature: Float = 0f
+    ): Int? {
+        val id = mapEngine.addPath(from, to, style, curvature) ?: return null
+        syncDashPhaseAnimator()
+        mapContentView.invalidate()
+        return id
+    }
+
+    fun removePath(pathId: Int) {
+        mapEngine.removePath(pathId)
+        syncDashPhaseAnimator()
+        mapContentView.invalidate()
+    }
+
+    fun clearPaths() {
+        mapEngine.clearPaths()
+        syncDashPhaseAnimator()
+        mapContentView.invalidate()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val md = mapEngine.mapData
         if (md == null) {
@@ -551,10 +607,13 @@ class MapView @JvmOverloads constructor(
                 drawable.setVisible(true, false)
             }
         }
+        // Restart the dash-phase tick if any path needs it.
+        syncDashPhaseAnimator()
     }
 
     override fun onDetachedFromWindow() {
         loadJob?.cancel()
+        if (dashPhaseAnimator.isStarted) dashPhaseAnimator.cancel()
         resolvedDrawables.values.forEach { drawable ->
             if (drawable is PulseDrawable) {
                 drawable.setVisible(false, false)
@@ -613,6 +672,7 @@ class MapView @JvmOverloads constructor(
         // Reused per-frame to keep the shape draw loop allocation-free.
         private val shapeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val shapeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val pathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val visibleViewportRect = RectF()
 
         override fun onDraw(canvas: Canvas) {
@@ -635,13 +695,18 @@ class MapView @JvmOverloads constructor(
                 }
             }
 
-            // Shapes — drawn in viewport space so they scale with the map.
-            // Visible viewport rect is computed once per frame; per-shape culling uses
-            // a rotation-safe bounding-circle vs visible-rect test.
-            if (mapEngine.shapes.isNotEmpty()) {
+            // Shapes & paths are drawn in viewport space, so we compute the
+            // visible viewport rect once per frame and reuse it for both.
+            val hasShapes = mapEngine.shapes.isNotEmpty()
+            val hasPaths = mapEngine.paths.isNotEmpty()
+            if (hasShapes || hasPaths) {
                 visibleViewportRect.set(0f, 0f, width.toFloat(), height.toFloat())
                 viewToViewportMatrix.mapRect(visibleViewportRect)
+            }
 
+            // Shapes — per-shape culling uses a rotation-safe bounding-circle
+            // vs visible-rect test.
+            if (hasShapes) {
                 for (shape in mapEngine.shapes) {
                     val anchor = mapEngine.getShapeViewportPosition(shape) ?: continue
                     val render = mapEngine.getShapeRenderData(shape.id) ?: continue
@@ -719,6 +784,42 @@ class MapView @JvmOverloads constructor(
                 }
             }
 
+            // Paths — drawn in viewport space, after shapes and below labels.
+            // Per-path Path + (static) DashPathEffect are pre-built in the
+            // engine; the draw loop reuses a single Paint and culls by
+            // pre-computed bounds. Animated dashes (style.dashAnimation != null)
+            // build a fresh DashPathEffect each frame using the current time
+            // so each path can have its own cycle period and direction.
+            if (hasPaths) {
+                val nowMs = android.os.SystemClock.uptimeMillis()
+                for (mapPath in mapEngine.paths) {
+                    val render = mapEngine.getPathRenderData(mapPath.id) ?: continue
+                    if (!RectF.intersects(render.bounds, visibleViewportRect)) continue
+                    val s = mapPath.style
+                    if (s.width <= 0f || Color.alpha(s.color) == 0) continue
+                    pathPaint.color = s.color
+                    pathPaint.strokeWidth = s.width
+
+                    val anim = s.dashAnimation
+                    val pattern = s.dashPattern
+                    pathPaint.pathEffect = if (anim != null && pattern != null && pattern.isNotEmpty()) {
+                        // Compute marching-ants phase from system time so each
+                        // path advances independently at its own cycle rate.
+                        var patternLen = 0f
+                        for (v in pattern) patternLen += v
+                        val cycleMs = anim.cycleDurationMs.coerceAtLeast(1L)
+                        val frac = (nowMs % cycleMs).toFloat() / cycleMs.toFloat()
+                        val phase = if (anim.reverse) frac * patternLen else -frac * patternLen
+                        DashPathEffect(pattern, phase)
+                    } else {
+                        render.dashEffect
+                    }
+                    canvas.drawPath(render.path, pathPaint)
+                }
+                // Clear the effect so a later draw using pathPaint isn't dashed.
+                pathPaint.pathEffect = null
+            }
+
             // Label markers — drawn in viewport space so they scale with the map
             for (marker in mapEngine.markers) {
                 val label = marker.type as? MarkerType.Label ?: continue
@@ -735,39 +836,6 @@ class MapView @JvmOverloads constructor(
                         canvas.save()
                         if (marker.transform.rotation != 0f) canvas.rotate(marker.transform.rotation, dx, dy)
                         canvas.drawText(label.text, dx, dy + labelPaint.textSize / 3f, labelPaint)
-                        canvas.restore()
-                    }
-                    is LabelSize.Bounds -> {
-                        labelPaint.textSize = 30f
-                        val pos = mapEngine.getMarkerViewportPosition(marker) ?: continue
-                        val dx = pos.x + marker.transform.translationX
-                        val dy = pos.y + marker.transform.translationY
-                        val measuredWidth = labelPaint.measureText(label.text)
-                        val measuredHeight = labelPaint.textSize
-                        val bw = size.width
-                        val bh = size.height
-                        val scaleX = if (bw != null) bw / measuredWidth else Float.MAX_VALUE
-                        val scaleY = if (bh != null) bh / measuredHeight else Float.MAX_VALUE
-                        val s = minOf(scaleX, scaleY)
-                        canvas.save()
-                        if (marker.transform.rotation != 0f) canvas.rotate(marker.transform.rotation, dx, dy)
-                        canvas.scale(s, s, dx, dy)
-                        canvas.drawText(label.text, dx, dy + labelPaint.textSize / 3f, labelPaint)
-                        canvas.restore()
-                    }
-                    is LabelSize.FitRegion -> {
-                        val regionPos = marker.position as? Anchor.Region ?: continue
-                        val bounds = mapEngine.getMainlandRegionBounds(regionPos.regionId) ?: continue
-                        labelPaint.textSize = 30f
-                        val measuredWidth = labelPaint.measureText(label.text)
-                        val measuredHeight = labelPaint.textSize
-                        val s = minOf(bounds.width() / measuredWidth, bounds.height() / measuredHeight)
-                        val cx = bounds.centerX() + marker.transform.translationX
-                        val cy = bounds.centerY() + marker.transform.translationY
-                        canvas.save()
-                        if (marker.transform.rotation != 0f) canvas.rotate(marker.transform.rotation, cx, cy)
-                        canvas.scale(s, s, cx, cy)
-                        canvas.drawText(label.text, cx, cy + labelPaint.textSize / 3f, labelPaint)
                         canvas.restore()
                     }
                 }
@@ -832,7 +900,7 @@ class MapView @JvmOverloads constructor(
                     )
                     markerTextPaint.typeface = overlayTypeface
                     markerTextPaint.textAlign = Paint.Align.CENTER
-                    val textY = if (drawable != null) screenY + markerTextPaint.textSize else screenY + markerTextPaint.textSize / 3f
+                    val textY = if (drawable != null) screenY + markerTextPaint.textSize + 4f * resources.displayMetrics.density else screenY + markerTextPaint.textSize / 3f
                     canvas.drawText(overlayText, screenX, textY, markerTextPaint)
                 }
                 canvas.restore()

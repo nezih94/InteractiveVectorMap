@@ -12,6 +12,9 @@ import androidx.appcompat.app.AppCompatActivity
 import android.graphics.PointF
 import com.nezih.map.core.model.LabelSize
 import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.DashAnimation
+import com.nezih.map.core.model.PathEndpoint
+import com.nezih.map.core.model.PathStyle
 import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.SelectionMode
@@ -38,18 +41,15 @@ class MainActivity : AppCompatActivity() {
 
         mapView.setMap(Maps.World) {
             applyRandomRegionColors(mapView)
-            mapView.addMarker(MarkerType.Pulse(text = "Deneme"), Anchor.Region(RegionId.World.US))
+            val usPulseId = mapView.addMarker(MarkerType.Pulse(text = "Deneme"), Anchor.Region(RegionId.World.US))
             mapView.addMarker(MarkerType.Pulse(text = "Hi"), Anchor.Region(RegionId.World.DK))
             mapView.addMarker(MarkerType.Pulse(text = "asd"), Anchor.Region(RegionId.World.CA))
-            mapView.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.RU))
+            val ruPulseId = mapView.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.RU))
             mapView.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.TR))
 
-            // Label sized to fit Russia's region bounds
-            mapView.addMarker(MarkerType.Label("RUSSIA", color = Color.DKGRAY, size = LabelSize.FitRegion), Anchor.Region(RegionId.World.RU))
-            // Label sized to fit Brazil's region bounds
-            mapView.addMarker(MarkerType.Label("BRAZIL", color = Color.DKGRAY, size = LabelSize.FitRegion), Anchor.Region(RegionId.World.BR))
-            // Label with explicit width, positioned on the map, rotated
-            mapView.addMarker(MarkerType.Label("Atlantic Ocean", color = Color.BLUE, size = LabelSize.Bounds(width = 80f)), Anchor.Map { PointF(width * 0.38f, height * 0.48f) }, transform = Transform(rotation = -20f))
+            mapView.addMarker(MarkerType.Label("RUSSIA", color = Color.DKGRAY, size = LabelSize.Fixed(textSize = 30f)), Anchor.Region(RegionId.World.RU))
+            mapView.addMarker(MarkerType.Label("BRAZIL", color = Color.DKGRAY, size = LabelSize.Fixed(textSize = 30f)), Anchor.Region(RegionId.World.BR))
+            mapView.addMarker(MarkerType.Label("Atlantic Ocean", color = Color.BLUE, size = LabelSize.Fixed(textSize = 14f)), Anchor.Map { PointF(width * 0.38f, height * 0.48f) }, transform = Transform(rotation = -20f))
             // Pulse marker translated away from region center
             mapView.addMarker(MarkerType.Pulse(text = "Offset"), Anchor.Region(RegionId.World.AU), transform = Transform(translationX = 30f, translationY = -15f))
 
@@ -111,6 +111,68 @@ class MainActivity : AppCompatActivity() {
                     strokeWidth = 2f
                 )
             )
+
+            // --- Example paths ---------------------------------------------------------
+            // Paths are stroke-only and the only map element that supports dashing
+            // (with optional marching-ants animation via DashAnimation). Endpoints
+            // can be regions, markers, or arbitrary points — and the two ends can
+            // be different kinds (e.g. marker → region). Curvature of 0f gives
+            // you a straight line.
+
+            // Region → Region, animated dashes: transatlantic flight path US ↔ GB
+            mapView.addPath(
+                from = PathEndpoint.Region(RegionId.World.US),
+                to = PathEndpoint.Region(RegionId.World.GB),
+                style = PathStyle(
+                    color = Color.rgb(21, 101, 192),
+                    width = 2f,
+                    dashPattern = floatArrayOf(8f, 6f),
+                    dashAnimation = DashAnimation(cycleDurationMs = 1200L)
+                ),
+                curvature = 0f
+            )
+
+            // Region → Region, solid: south-Atlantic crossing BR → ZA
+            mapView.addPath(
+                from = PathEndpoint.Region(RegionId.World.BR),
+                to = PathEndpoint.Region(RegionId.World.ZA),
+                style = PathStyle(
+                    color = Color.rgb(245, 127, 23),
+                    width = 2f
+                ),
+                curvature = -0.2f
+            )
+
+            // Region → Region, dashed: transpacific JP → US (curve in opposite direction)
+            mapView.addPath(
+                from = PathEndpoint.Region(RegionId.World.JP),
+                to = PathEndpoint.Region(RegionId.World.US),
+                style = PathStyle(
+                    color = Color.rgb(0, 121, 107),
+                    width = 2f,
+                    dashPattern = floatArrayOf(4f, 4f)
+                ),
+                curvature = -0.35f
+            )
+
+            // Marker → Region: Russia hub marker linking to India (heterogeneous
+            // endpoints). Reverse=true makes the ants march back toward the marker.
+            if (ruPulseId != null && usPulseId != null) {
+                mapView.addPath(
+                    from = PathEndpoint.Marker(ruPulseId),
+                    to = PathEndpoint.Region(RegionId.World.IN),
+                    style = PathStyle(
+                        color = Color.rgb(123, 31, 162),
+                        width = 1.8f,
+                        dashPattern = floatArrayOf(6f, 4f),
+                        dashAnimation = DashAnimation(
+                            cycleDurationMs = 900L,
+                            reverse = true
+                        )
+                    ),
+                    curvature = 0.2f
+                )
+            }
         }
         mapView.selectionMode = SelectionMode.Multiple
 

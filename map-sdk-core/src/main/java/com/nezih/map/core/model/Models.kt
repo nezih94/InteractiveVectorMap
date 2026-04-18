@@ -62,8 +62,6 @@ sealed class MarkerType {
 
 sealed class LabelSize {
     data class Fixed(val textSize: Float = 30f) : LabelSize()
-    data class Bounds(val width: Float? = null, val height: Float? = null) : LabelSize()
-    data object FitRegion : LabelSize()
 }
 
 class PositionScope(val width: Float, val height: Float) {
@@ -146,4 +144,80 @@ data class MapShape(
     val position: Anchor,
     val type: ShapeType,
     val transform: Transform = Transform.None
+)
+
+/**
+ * One end of a [path][MapPath] connecting two locations on the map.
+ *
+ * - [Point]  arbitrary viewport-space coordinates
+ * - [Marker] the rendered position of an existing marker (anchor + transform translation)
+ * - [Region] the mainland center of a region
+ *
+ * The two endpoints of a path may be of different kinds (e.g. marker → region).
+ */
+sealed class PathEndpoint {
+    data class Point(val x: Float, val y: Float) : PathEndpoint()
+    data class Marker(val markerId: Int) : PathEndpoint()
+    data class Region(val regionId: String) : PathEndpoint()
+}
+
+/**
+ * Animated "marching ants" effect for a dashed [PathStyle]. The dash phase
+ * shifts along the path over time, completing one full pattern cycle every
+ * [cycleDurationMs] milliseconds. Has no visible effect unless
+ * [PathStyle.dashPattern] is also non-null.
+ *
+ * - `reverse = false` (default): dashes appear to march from `from` → `to`.
+ * - `reverse = true`: dashes appear to march from `to` → `from`.
+ */
+data class DashAnimation(
+    val cycleDurationMs: Long,
+    val reverse: Boolean = false
+)
+
+/**
+ * Stroke style for a [MapPath]. Paths are stroke-only — no fill — and are the
+ * only map element that supports dashing (and animated dashing).
+ *
+ * [dashPattern] is a paint-style on/off interval array in viewport units
+ * (e.g. `floatArrayOf(8f, 4f)` = 8-on / 4-off). `null` = solid line.
+ *
+ * [dashAnimation] animates the dash phase to produce a marching-ants effect.
+ * Only meaningful when [dashPattern] is non-null.
+ */
+data class PathStyle(
+    val color: Int = Color.parseColor("#1976D2"),
+    val width: Float = 2f,
+    val dashPattern: FloatArray? = null,
+    val dashAnimation: DashAnimation? = null
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PathStyle) return false
+        if (color != other.color) return false
+        if (width != other.width) return false
+        if (dashPattern != null) {
+            if (other.dashPattern == null) return false
+            if (!dashPattern.contentEquals(other.dashPattern)) return false
+        } else if (other.dashPattern != null) return false
+        if (dashAnimation != other.dashAnimation) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = color
+        result = 31 * result + width.hashCode()
+        result = 31 * result + (dashPattern?.contentHashCode() ?: 0)
+        result = 31 * result + (dashAnimation?.hashCode() ?: 0)
+        return result
+    }
+}
+
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+data class MapPath(
+    val id: Int,
+    val from: PathEndpoint,
+    val to: PathEndpoint,
+    val style: PathStyle,
+    val curvature: Float
 )

@@ -1,22 +1,28 @@
 package com.nezih.map.core.engine
 
+import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import androidx.annotation.ColorInt
+import com.nezih.map.core.model.Anchor
 import com.nezih.map.core.model.MapData
 import com.nezih.map.core.model.MapMarker
+import com.nezih.map.core.model.MapPath
 import com.nezih.map.core.model.MapRegion
 import com.nezih.map.core.model.MapShape
-import com.nezih.map.core.model.Anchor
-import com.nezih.map.core.model.Transform
+import com.nezih.map.core.model.PathEndpoint
+import com.nezih.map.core.model.PathStyle
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.PositionScope
 import com.nezih.map.core.model.Region
 import com.nezih.map.core.model.SelectionMode
 import com.nezih.map.core.model.ShapeType
+import com.nezih.map.core.model.Transform
 import android.graphics.Region as AndroidRegion
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.sqrt
 
 class MapEngine {
@@ -85,6 +91,31 @@ class MapEngine {
 
     var onShapesChanged: (() -> Unit)? = null
 
+    private var nextPathId = 0
+    private val _paths = mutableListOf<MapPath>()
+    val paths: List<MapPath>
+        get() = _paths
+
+    /**
+     * Per-path pre-computed render data. Endpoints are resolved and the curve
+     * is built into an [android.graphics.Path] once at add-time so the
+     * per-frame draw stays allocation-free even with many paths.
+     *
+     * [dashEffect] is the static dash effect for non-animated dashed paths;
+     * paths with [PathStyle.dashAnimation] build a fresh [DashPathEffect] each
+     * frame instead (different phase per frame).
+     */
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    data class PathRenderData(
+        val path: Path,
+        val bounds: RectF,
+        val dashEffect: DashPathEffect?
+    )
+
+    private val pathRenderCache = mutableMapOf<Int, PathRenderData>()
+
+    var onPathsChanged: (() -> Unit)? = null
+
     var onSelectionChanged: ((List<Region>, Boolean) -> Unit)? = null
 
     fun setRegionColor(regionId: String, @ColorInt color: Int) {
@@ -112,25 +143,29 @@ class MapEngine {
         mainlandBoundsCache.clear()
         markerPositionCache.clear()
         shapePositionCache.clear()
-        val data = mapData ?: return
+        val data = mapData
+        if (data != null) {
+            for (region in data.regions) {
+                regionPaths[region] = region.paths
+                val bounds = RectF()
+                for (path in region.paths) {
+                    val pathBounds = RectF()
+                    path.computeBounds(pathBounds, true)
+                    bounds.union(pathBounds)
+                }
+                regionBounds[region] = bounds
 
-        for (region in data.regions) {
-            regionPaths[region] = region.paths
-            val bounds = RectF()
-            for (path in region.paths) {
-                val pathBounds = RectF()
-                path.computeBounds(pathBounds, true)
-                bounds.union(pathBounds)
-            }
-            regionBounds[region] = bounds
-
-            val firstPath = region.paths.firstOrNull()
-            if (firstPath != null) {
-                val mainlandBounds = RectF()
-                firstPath.computeBounds(mainlandBounds, true)
-                mainlandBoundsCache[region.id.lowercase()] = mainlandBounds
+                val firstPath = region.paths.firstOrNull()
+                if (firstPath != null) {
+                    val mainlandBounds = RectF()
+                    firstPath.computeBounds(mainlandBounds, true)
+                    mainlandBoundsCache[region.id.lowercase()] = mainlandBounds
+                }
             }
         }
+        // Path endpoints depend on regions/markers; rebuild after the region
+        // caches are populated so endpoint resolution sees the new map.
+        rebuildAllPaths()
     }
 
     /**
@@ -274,6 +309,8 @@ class MapEngine {
         val marker = MapMarker(nextMarkerId++, position, type, transform)
         _markers.add(marker)
         markerPositionCache.remove(marker.id)
+        // A new marker can become the endpoint of an arc added later — that's
+        // resolved at arc add-time, so nothing to invalidate here.
         onMarkersChanged?.invoke()
         return marker.id
     }
@@ -281,6 +318,7 @@ class MapEngine {
     fun removeMarker(markerId: Int) {
         if (_markers.removeAll { it.id == markerId }) {
             markerPositionCache.remove(markerId)
+            invalidatePathsReferencingMarker(markerId)
             onMarkersChanged?.invoke()
         }
     }
@@ -289,6 +327,8 @@ class MapEngine {
         if (_markers.isNotEmpty()) {
             _markers.clear()
             markerPositionCache.clear()
+            // Any path endpoint of kind Marker is now unresolvable.
+            rebuildAllPaths()
             onMarkersChanged?.invoke()
         }
     }
@@ -329,6 +369,166 @@ class MapEngine {
             shapeRenderCache.clear()
             shapePositionCache.clear()
             onShapesChanged?.invoke()
+        }
+    }
+
+    // ---- Paths --------------------------------------------------------------
+
+    /**
+     * Add a curved (or straight) line between two endpoints.
+     *
+     * Endpoints may be of any combination of [PathEndpoint] kinds — e.g. a
+     * marker on one side and a region on the other.
+     *
+     * [curvature] is a signed fraction of the chord length used as the
+     * perpendicular sag from the chord midpoint to the apex of the curve.
+     * `0f` produces a straight line; positive/negative values bulge to
+     * opposite sides of the chord.
+     *
+     * Returns the new path id, or `null` if either endpoint cannot be resolved
+     * (unknown region id, unknown marker id, or no map data loaded).
+     */
+    fun addPath(
+        from: PathEndpoint,
+        to: PathEndpoint,
+        style: PathStyle = PathStyle(),
+        curvature: Float = 0f
+    ): Int? {
+        mapData ?: return null
+        val mapPath = MapPath(nextPathId++, from, to, style, curvature)
+        val rd = computePathRenderData(mapPath) ?: return null
+        _paths.add(mapPath)
+        pathRenderCache[mapPath.id] = rd
+        onPathsChanged?.invoke()
+        return mapPath.id
+    }
+
+    fun removePath(pathId: Int) {
+        if (_paths.removeAll { it.id == pathId }) {
+            pathRenderCache.remove(pathId)
+            onPathsChanged?.invoke()
+        }
+    }
+
+    fun clearPaths() {
+        if (_paths.isNotEmpty()) {
+            _paths.clear()
+            pathRenderCache.clear()
+            onPathsChanged?.invoke()
+        }
+    }
+
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    fun getPathRenderData(pathId: Int): PathRenderData? = pathRenderCache[pathId]
+
+    private fun resolvePathEndpoint(endpoint: PathEndpoint): PointF? {
+        return when (endpoint) {
+            is PathEndpoint.Point -> PointF(endpoint.x, endpoint.y)
+            is PathEndpoint.Marker -> {
+                val marker = _markers.firstOrNull { it.id == endpoint.markerId } ?: return null
+                val pos = getMarkerViewportPosition(marker) ?: return null
+                PointF(pos.x + marker.transform.translationX, pos.y + marker.transform.translationY)
+            }
+            is PathEndpoint.Region -> {
+                val bounds = getMainlandRegionBounds(endpoint.regionId) ?: return null
+                PointF(bounds.centerX(), bounds.centerY())
+            }
+        }
+    }
+
+    private fun computePathRenderData(mapPath: MapPath): PathRenderData? {
+        val p1 = resolvePathEndpoint(mapPath.from) ?: return null
+        val p2 = resolvePathEndpoint(mapPath.to) ?: return null
+
+        val path = Path()
+        path.moveTo(p1.x, p1.y)
+
+        val dx = p2.x - p1.x
+        val dy = p2.y - p1.y
+        val chord = sqrt(dx * dx + dy * dy)
+
+        if (chord < 1e-3f || mapPath.curvature == 0f) {
+            path.lineTo(p2.x, p2.y)
+        } else {
+            // Circular arc through P1 and P2 with sag h = curvature * chord.
+            // Geometry: chord c, sag h, radius r = (c^2 + 4h^2) / (8|h|).
+            // The arc center lies on the perpendicular bisector of the chord,
+            // on the side opposite from the sag, at distance (r - |h|) from M.
+            val h = mapPath.curvature * chord
+            val absH = abs(h)
+            val r = (chord * chord + 4f * h * h) / (8f * absH)
+            // Unit perpendicular to the chord (rotate (dx,dy) 90° CCW).
+            val perpX = -dy / chord
+            val perpY = dx / chord
+            val midX = (p1.x + p2.x) / 2f
+            val midY = (p1.y + p2.y) / 2f
+            val signH = if (h >= 0f) 1f else -1f
+            val cx = midX - perpX * signH * (r - absH)
+            val cy = midY - perpY * signH * (r - absH)
+
+            val rect = RectF(cx - r, cy - r, cx + r, cy + r)
+            val a1 = Math.toDegrees(atan2((p1.y - cy).toDouble(), (p1.x - cx).toDouble())).toFloat()
+            val a2 = Math.toDegrees(atan2((p2.y - cy).toDouble(), (p2.x - cx).toDouble())).toFloat()
+            // Take the shorter sweep — for any |curvature| < 0.5 this is the
+            // arc that passes through the apex (sag side).
+            var sweep = a2 - a1
+            while (sweep > 180f) sweep -= 360f
+            while (sweep <= -180f) sweep += 360f
+            path.arcTo(rect, a1, sweep, false)
+        }
+
+        val bounds = RectF()
+        path.computeBounds(bounds, true)
+        // Inflate bounds by half the stroke width so culling matches the
+        // visible ink, not just the path centerline.
+        val halfStroke = mapPath.style.width / 2f
+        bounds.inset(-halfStroke, -halfStroke)
+
+        // Static dash effect — only used for non-animated dashed paths.
+        // Animated paths (style.dashAnimation != null) build a fresh
+        // DashPathEffect each frame in the renderer.
+        val dashEffect = if (mapPath.style.dashAnimation == null) {
+            mapPath.style.dashPattern?.let { DashPathEffect(it, 0f) }
+        } else null
+        return PathRenderData(path = path, bounds = bounds, dashEffect = dashEffect)
+    }
+
+    private fun rebuildAllPaths() {
+        val hadPaths = _paths.isNotEmpty()
+        if (!hadPaths) {
+            pathRenderCache.clear()
+            return
+        }
+        pathRenderCache.clear()
+        val toDrop = mutableListOf<Int>()
+        for (mapPath in _paths) {
+            val rd = computePathRenderData(mapPath)
+            if (rd != null) pathRenderCache[mapPath.id] = rd else toDrop.add(mapPath.id)
+        }
+        if (toDrop.isNotEmpty()) {
+            _paths.removeAll { it.id in toDrop }
+        }
+        // Even survivors got fresh Path instances — any external mirrors
+        // (e.g. Compose's asComposePath cache) must re-sync.
+        onPathsChanged?.invoke()
+    }
+
+    private fun invalidatePathsReferencingMarker(markerId: Int) {
+        var changed = false
+        val toDrop = mutableListOf<Int>()
+        for (mapPath in _paths) {
+            val refs = (mapPath.from is PathEndpoint.Marker && (mapPath.from as PathEndpoint.Marker).markerId == markerId) ||
+                       (mapPath.to is PathEndpoint.Marker && (mapPath.to as PathEndpoint.Marker).markerId == markerId)
+            if (!refs) continue
+            // The referenced marker is gone — the endpoint can't be resolved
+            // anymore, so drop the path rather than leave a stale render.
+            pathRenderCache.remove(mapPath.id)
+            toDrop.add(mapPath.id)
+            changed = true
+        }
+        if (changed) {
+            _paths.removeAll { it.id in toDrop }
+            onPathsChanged?.invoke()
         }
     }
 

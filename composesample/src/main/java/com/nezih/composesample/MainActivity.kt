@@ -14,6 +14,9 @@ import com.nezih.map.compose.rememberInteractiveMapState
 import android.graphics.PointF
 import com.nezih.map.core.model.LabelSize
 import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.DashAnimation
+import com.nezih.map.core.model.PathEndpoint
+import com.nezih.map.core.model.PathStyle
 import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.SelectionMode
@@ -101,18 +104,15 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.weight(1f),
                             onMapLoaded = {
                                 applyRandomRegionColors(mapState)
-                                mapState.addMarker(MarkerType.Pulse(text = "Deneme"), Anchor.Region(RegionId.World.US))
+                                val usPulseId = mapState.addMarker(MarkerType.Pulse(text = "Deneme"), Anchor.Region(RegionId.World.US))
                                 mapState.addMarker(MarkerType.Pulse(text = "Hi"), Anchor.Region(RegionId.World.DK))
                                 mapState.addMarker(MarkerType.Pulse(text = "asd"), Anchor.Region(RegionId.World.CA))
-                                mapState.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.RU))
+                                val ruPulseId = mapState.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.RU))
                                 mapState.addMarker(MarkerType.Pulse(), Anchor.Region(RegionId.World.TR))
 
-                                // Label sized to fit Russia's region bounds
-                                mapState.addMarker(MarkerType.Label("RUSSIA", color = 0xFF444444.toInt(), size = LabelSize.FitRegion), Anchor.Region(RegionId.World.RU))
-                                // Label sized to fit Brazil's region bounds
-                                mapState.addMarker(MarkerType.Label("BRAZIL", color = 0xFF444444.toInt(), size = LabelSize.FitRegion), Anchor.Region(RegionId.World.BR))
-                                // Label with explicit width, positioned on the map, rotated
-                                mapState.addMarker(MarkerType.Label("Atlantic Ocean", color = 0xFF1565C0.toInt(), size = LabelSize.Bounds(width = 80f)), Anchor.Map {
+                                mapState.addMarker(MarkerType.Label("RUSSIA", color = 0xFF444444.toInt(), size = LabelSize.Fixed(textSize = 30f)), Anchor.Region(RegionId.World.RU))
+                                mapState.addMarker(MarkerType.Label("BRAZIL", color = 0xFF444444.toInt(), size = LabelSize.Fixed(textSize = 30f)), Anchor.Region(RegionId.World.BR))
+                                mapState.addMarker(MarkerType.Label("Atlantic Ocean", color = 0xFF1565C0.toInt(), size = LabelSize.Fixed(textSize = 14f)), Anchor.Map {
                                     PointF(width * 0.38f, height * 0.48f) }, transform = Transform(rotation = -20f))
                                 // Pulse marker translated away from region center
                                 mapState.addMarker(MarkerType.Pulse(text = "Offset"), Anchor.Region(RegionId.World.AU), transform = Transform(translationX = 30f, translationY = -15f))
@@ -174,6 +174,68 @@ class MainActivity : ComponentActivity() {
                                         strokeWidth = 2f
                                     )
                                 )
+
+                                // --- Example paths ---------------------------------
+                                // Paths are stroke-only and the only map element that
+                                // supports dashing (with optional marching-ants
+                                // animation). Endpoints can mix kinds — e.g. the
+                                // Russia marker → India region path below. Curvature
+                                // of 0f gives you a straight line.
+
+                                // Region → Region, animated dashes: transatlantic US ↔ GB
+                                mapState.addPath(
+                                    from = PathEndpoint.Region(RegionId.World.US),
+                                    to = PathEndpoint.Region(RegionId.World.GB),
+                                    style = PathStyle(
+                                        color = 0xFF1565C0.toInt(),
+                                        width = 2f,
+                                        dashPattern = floatArrayOf(8f, 6f),
+                                        dashAnimation = DashAnimation(cycleDurationMs = 1200L)
+                                    ),
+                                    curvature = 0.25f
+                                )
+
+                                // Region → Region, solid: south-Atlantic BR → ZA
+                                mapState.addPath(
+                                    from = PathEndpoint.Region(RegionId.World.BR),
+                                    to = PathEndpoint.Region(RegionId.World.ZA),
+                                    style = PathStyle(
+                                        color = 0xFFF57F17.toInt(),
+                                        width = 2f
+                                    ),
+                                    curvature = -0.2f
+                                )
+
+                                // Region → Region, dashed: transpacific JP → US
+                                mapState.addPath(
+                                    from = PathEndpoint.Region(RegionId.World.JP),
+                                    to = PathEndpoint.Region(RegionId.World.US),
+                                    style = PathStyle(
+                                        color = 0xFF00796B.toInt(),
+                                        width = 2f,
+                                        dashPattern = floatArrayOf(4f, 4f)
+                                    ),
+                                    curvature = -0.35f
+                                )
+
+                                // Marker → Region: Russia hub marker linking to India.
+                                // Reverse=true makes the ants march toward the marker.
+                                if (ruPulseId != null && usPulseId != null) {
+                                    mapState.addPath(
+                                        from = PathEndpoint.Marker(ruPulseId),
+                                        to = PathEndpoint.Region(RegionId.World.IN),
+                                        style = PathStyle(
+                                            color = 0xFF7B1FA2.toInt(),
+                                            width = 1.8f,
+                                            dashPattern = floatArrayOf(6f, 4f),
+                                            dashAnimation = DashAnimation(
+                                                cycleDurationMs = 900L,
+                                                reverse = true
+                                            )
+                                        ),
+                                        curvature = 0.2f
+                                    )
+                                }
                             }
                         )
                         

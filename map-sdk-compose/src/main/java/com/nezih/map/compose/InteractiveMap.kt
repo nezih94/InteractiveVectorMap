@@ -42,6 +42,8 @@ import kotlinx.coroutines.withContext
 import com.nezih.map.core.engine.MapEngine
 import com.nezih.map.core.model.LabelSize
 import com.nezih.map.core.model.Anchor
+import com.nezih.map.core.model.PathEndpoint
+import com.nezih.map.core.model.PathStyle
 import com.nezih.map.core.model.Transform
 import com.nezih.map.core.model.MarkerType
 import com.nezih.map.core.model.Region
@@ -49,6 +51,7 @@ import com.nezih.map.core.model.MapData
 import com.nezih.map.core.model.SelectionMode
 import com.nezih.map.core.model.ShapeStyle
 import com.nezih.map.core.model.ShapeType
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.geometry.Size as ComposeSize
 import com.nezih.map.core.provider.MapProvider
 import android.graphics.Matrix as AndroidMatrix
@@ -100,6 +103,7 @@ class InteractiveMapState(
 
     internal var markerRevision by mutableIntStateOf(0)
     internal var shapeRevision by mutableIntStateOf(0)
+    internal var pathRevision by mutableIntStateOf(0)
     internal var context: android.content.Context? = null
 
     /**
@@ -108,6 +112,15 @@ class InteractiveMapState(
      * allocation-free even with thousands of shapes.
      */
     internal val composeShapePathCache = mutableMapOf<Int, androidx.compose.ui.graphics.Path>()
+
+    /**
+     * Compose-Path mirrors and static dash effects for paths. Built once at
+     * add-time (and rebuilt on map data change) so the per-frame draw avoids
+     * any path conversion or PathEffect allocation. Animated-dash paths skip
+     * [composeMapPathDashCache] and build a fresh effect each frame.
+     */
+    internal val composeMapPathCache = mutableMapOf<Int, androidx.compose.ui.graphics.Path>()
+    internal val composeMapPathDashCache = mutableMapOf<Int, PathEffect?>()
 
     // Resolved drawable per marker ID (null = text-only marker or Compose-native Pulse)
     internal val resolvedDrawables = mutableMapOf<Int, android.graphics.drawable.Drawable?>()
@@ -201,6 +214,53 @@ class InteractiveMapState(
         composeShapePathCache.clear()
         mapEngine?.clearShapes()
         shapeRevision++
+    }
+
+    /**
+     * Add a curved (or straight) line between two endpoints. See
+     * [com.nezih.map.core.engine.MapEngine.addPath] for the full contract.
+     *
+     * Cache mirroring + pathRevision are handled by the engine's
+     * [com.nezih.map.core.engine.MapEngine.onPathsChanged] callback wired up
+     * by [InteractiveMap].
+     */
+    fun addPath(
+        from: PathEndpoint,
+        to: PathEndpoint,
+        style: PathStyle = PathStyle(),
+        curvature: Float = 0f
+    ): Int? = mapEngine?.addPath(from, to, style, curvature)
+
+    fun removePath(pathId: Int) {
+        mapEngine?.removePath(pathId)
+    }
+
+    fun clearPaths() {
+        mapEngine?.clearPaths()
+    }
+
+    /**
+     * Rebuilds [composeMapPathCache] and [composeMapPathDashCache] from the
+     * engine's current paths. Used when the engine invalidates paths
+     * internally (e.g. on map data change, or when a referenced marker is
+     * removed) so the Compose render side doesn't read stale Path objects.
+     *
+     * Paths with [com.nezih.map.core.model.PathStyle.dashAnimation] are
+     * skipped in the dash cache — the renderer builds a fresh [PathEffect]
+     * for those each frame.
+     */
+    internal fun syncComposeMapPathCachesFromEngine() {
+        val engine = mapEngine ?: return
+        composeMapPathCache.clear()
+        composeMapPathDashCache.clear()
+        for (mapPath in engine.paths) {
+            val rd = engine.getPathRenderData(mapPath.id) ?: continue
+            composeMapPathCache[mapPath.id] = rd.path.asComposePath()
+            val dashEffect = if (mapPath.style.dashAnimation == null) {
+                mapPath.style.dashPattern?.let { PathEffect.dashPathEffect(it, 0f) }
+            } else null
+            composeMapPathDashCache[mapPath.id] = dashEffect
+        }
     }
 
     fun setRegionColor(regionId: String, color: Color) {
@@ -404,8 +464,16 @@ fun InteractiveMap(
     
     // Sync engine state with composition synchronously
     remember(md) {
+        // onPathsChanged is set BEFORE assigning mapData so that path rebuilds
+        // triggered inside computeRegions() reach the Compose cache. We also
+        // re-sync after the assignment to cover any edge cases.
+        mapEngine.onPathsChanged = {
+            state.syncComposeMapPathCachesFromEngine()
+            state.pathRevision++
+        }
         mapEngine.mapData = md
         state.mapData = md
+        state.syncComposeMapPathCachesFromEngine()
         mapEngine.onSelectionChanged = { regions, animate ->
             state.animateNextSelection = animate
             state.selectedRegions = regions
@@ -432,6 +500,19 @@ fun InteractiveMap(
             animation = tween(1500, easing = LinearEasing)
         ),
         label = "pulseFraction"
+    )
+
+    // Continuous 0→1 tick used only to trigger per-frame redraws while any
+    // path has a dashAnimation. The phase itself is computed from system time
+    // inside the draw lambda so each path can run at its own cycle rate.
+    val dashTickTransition = rememberInfiniteTransition(label = "dashTick")
+    val dashTickFraction by dashTickTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000, easing = LinearEasing)
+        ),
+        label = "dashTickFraction"
     )
 
     Box(
@@ -500,19 +581,26 @@ fun InteractiveMap(
                     }
                 }
 
-                // Shapes — drawn in viewport space so they scale with the map.
-                // Cull radius + visible-rect test culls off-screen shapes; per-shape
-                // path/bounds are pre-computed in the engine, no per-frame allocation.
+                // Shapes & paths are both drawn in viewport space; compute the
+                // visible viewport rect once and reuse it for both.
                 state.shapeRevision
-                if (mapEngine.shapes.isNotEmpty()) {
-                    val visRect = RectF(0f, 0f, size.width, size.height)
+                state.pathRevision
+                val hasShapes = mapEngine.shapes.isNotEmpty()
+                val hasPaths = mapEngine.paths.isNotEmpty()
+                val visRect: RectF? = if (hasShapes || hasPaths) {
+                    val r = RectF(0f, 0f, size.width, size.height)
                     val viewToViewport = AndroidMatrix()
                     val fullM = AndroidMatrix(viewportToViewMatrix)
                     fullM.postScale(state.scale, state.scale, center.x, center.y)
                     fullM.postTranslate(state.offset.x, state.offset.y)
                     fullM.invert(viewToViewport)
-                    viewToViewport.mapRect(visRect)
+                    viewToViewport.mapRect(r)
+                    r
+                } else null
 
+                // Shapes — cull radius + visible-rect test culls off-screen shapes;
+                // per-shape path/bounds are pre-computed in the engine.
+                if (hasShapes && visRect != null) {
                     for (shape in mapEngine.shapes) {
                         val anchor = mapEngine.getShapeViewportPosition(shape) ?: continue
                         val render = mapEngine.getShapeRenderData(shape.id) ?: continue
@@ -613,6 +701,51 @@ fun InteractiveMap(
                     }
                 }
 
+                // Paths — drawn in viewport space, after shapes and below labels.
+                // Per-path Compose Path + (static) PathEffect are pre-built in
+                // state; the draw loop just culls by pre-computed bounds and
+                // strokes. Animated-dash paths compute a fresh PathEffect per
+                // frame from system time; reading dashTickFraction below gates
+                // a redraw-only invalidation so the marching-ants effect keeps
+                // advancing.
+                if (hasPaths && visRect != null) {
+                    val anyAnimated = mapEngine.paths.any { it.style.dashAnimation != null }
+                    if (anyAnimated) {
+                        // Touch the tick so the draw scope subscribes to it and
+                        // re-runs every frame while any animated path exists.
+                        @Suppress("UNUSED_EXPRESSION") dashTickFraction
+                    }
+                    val nowMs = android.os.SystemClock.uptimeMillis()
+                    for (mapPath in mapEngine.paths) {
+                        val render = mapEngine.getPathRenderData(mapPath.id) ?: continue
+                        if (!RectF.intersects(render.bounds, visRect)) continue
+                        val s = mapPath.style
+                        if (s.width <= 0f) continue
+                        val color = Color(s.color)
+                        if (color.alpha <= 0f) continue
+                        val composePath = state.composeMapPathCache[mapPath.id] ?: continue
+
+                        val anim = s.dashAnimation
+                        val pattern = s.dashPattern
+                        val effect: PathEffect? = if (anim != null && pattern != null && pattern.isNotEmpty()) {
+                            var patternLen = 0f
+                            for (v in pattern) patternLen += v
+                            val cycleMs = anim.cycleDurationMs.coerceAtLeast(1L)
+                            val frac = (nowMs % cycleMs).toFloat() / cycleMs.toFloat()
+                            val phase = if (anim.reverse) frac * patternLen else -frac * patternLen
+                            PathEffect.dashPathEffect(pattern, phase)
+                        } else {
+                            state.composeMapPathDashCache[mapPath.id]
+                        }
+
+                        drawPath(
+                            path = composePath,
+                            color = color,
+                            style = Stroke(width = s.width, pathEffect = effect)
+                        )
+                    }
+                }
+
                 // Label markers — drawn in viewport space so they scale with the map
                 state.markerRevision
                 val nCanvas = drawContext.canvas.nativeCanvas
@@ -631,39 +764,6 @@ fun InteractiveMap(
                             nCanvas.save()
                             if (marker.transform.rotation != 0f) nCanvas.rotate(marker.transform.rotation, dx, dy)
                             nCanvas.drawText(label.text, dx, dy + labelPaint.textSize / 3f, labelPaint)
-                            nCanvas.restore()
-                        }
-                        is LabelSize.Bounds -> {
-                            labelPaint.textSize = 30f
-                            val pos = mapEngine.getMarkerViewportPosition(marker) ?: continue
-                            val dx = pos.x + marker.transform.translationX
-                            val dy = pos.y + marker.transform.translationY
-                            val measuredWidth = labelPaint.measureText(label.text)
-                            val measuredHeight = labelPaint.textSize
-                            val bw = size.width
-                            val bh = size.height
-                            val scaleX = if (bw != null) bw / measuredWidth else Float.MAX_VALUE
-                            val scaleY = if (bh != null) bh / measuredHeight else Float.MAX_VALUE
-                            val s = minOf(scaleX, scaleY)
-                            nCanvas.save()
-                            if (marker.transform.rotation != 0f) nCanvas.rotate(marker.transform.rotation, dx, dy)
-                            nCanvas.scale(s, s, dx, dy)
-                            nCanvas.drawText(label.text, dx, dy + labelPaint.textSize / 3f, labelPaint)
-                            nCanvas.restore()
-                        }
-                        is LabelSize.FitRegion -> {
-                            val regionPos = marker.position as? Anchor.Region ?: continue
-                            val bounds = mapEngine.getMainlandRegionBounds(regionPos.regionId) ?: continue
-                            labelPaint.textSize = 30f
-                            val measuredWidth = labelPaint.measureText(label.text)
-                            val measuredHeight = labelPaint.textSize
-                            val s = minOf(bounds.width() / measuredWidth, bounds.height() / measuredHeight)
-                            val cx = bounds.centerX() + marker.transform.translationX
-                            val cy = bounds.centerY() + marker.transform.translationY
-                            nCanvas.save()
-                            if (marker.transform.rotation != 0f) nCanvas.rotate(marker.transform.rotation, cx, cy)
-                            nCanvas.scale(s, s, cx, cy)
-                            nCanvas.drawText(label.text, cx, cy + labelPaint.textSize / 3f, labelPaint)
                             nCanvas.restore()
                         }
                     }
@@ -750,8 +850,7 @@ fun InteractiveMap(
                     textPaint.typeface = overlayTypeface
                     textPaint.textAlign = android.graphics.Paint.Align.CENTER
                     val textY = when {
-                        drawable != null -> screenY + textPaint.textSize
-                        isPulse -> screenY + textPaint.textSize + pulseSizePx / 2f
+                        drawable != null || isPulse -> screenY + textPaint.textSize + 4f * displayMetrics.density
                         else -> screenY + textPaint.textSize / 3f
                     }
                     nativeCanvas.drawText(overlayText, screenX, textY, textPaint)
