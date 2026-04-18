@@ -1,95 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/surface_page">
+    android:background="@color/surface_page"
+    android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:id="@+id/btnBack"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="‹"
-                android:textSize="32sp"
-                android:textColor="@color/brand_primary"
-                android:paddingEnd="12dp"
-                android:clickable="true"
-                android:focusable="true" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    style="@style/TitleDisplay"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="World Tour" />
-
-                <TextView
-                    style="@style/SubtitleMuted"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Tap regions, then drive the actions below." />
-            </LinearLayout>
-        </LinearLayout>
+        android:padding="16dp">
 
         <TextView
-            style="@style/TitleSection"
+            style="@style/TitleDisplay"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="Selection mode" />
+            android:text="Map Studio" />
+
+        <TextView
+            style="@style/SubtitleMuted"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Everything in one screen — pick a map, then drive the actions below." />
 
         <com.google.android.material.chip.ChipGroup
-            android:id="@+id/selectionModeChips"
+            android:id="@+id/mapChips"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="12dp"
             app:singleSelection="true"
             app:selectionRequired="true">
 
             <com.google.android.material.chip.Chip
-                android:id="@+id/chipSingle"
-                style="@style/Widget.MaterialComponents.Chip.Choice"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Single" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipMultiple"
+                android:id="@+id/chipMapWorld"
                 style="@style/Widget.MaterialComponents.Chip.Choice"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="Multiple" />
+                android:text="World" />
 
             <com.google.android.material.chip.Chip
-                android:id="@+id/chipNone"
+                android:id="@+id/chipMapTurkey"
                 style="@style/Widget.MaterialComponents.Chip.Choice"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="None" />
+                android:text="Turkey" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipMapUsa"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="USA" />
         </com.google.android.material.chip.ChipGroup>
 
         <androidx.cardview.widget.CardView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_height="360dp"
+            android:layout_marginTop="12dp"
             app:cardBackgroundColor="@color/surface_card"
             app:cardCornerRadius="22dp"
             app:cardElevation="3dp">
@@ -97,65 +67,104 @@
             <com.nezih.map.view.MapView
                 android:id="@+id/mapView"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="280dp"
+                android:layout_height="match_parent"
                 android:padding="10dp" />
         </androidx.cardview.widget.CardView>
 
-        <androidx.cardview.widget.CardView
-            style="@style/CardSurface"
+        <TextView
+            android:id="@+id/selectedRegionText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView
-                    style="@style/TitleSection"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Selected regions" />
-
-                <TextView
-                    android:id="@+id/selectedRegionText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="None"
-                    android:textColor="@color/text_primary"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:id="@+id/selectionHint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Pick 1+ regions to enable actions. Pick 2+ to connect them."
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
+            android:layout_marginTop="14dp"
+            android:text="None selected"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
         <TextView
             style="@style/TitleSection"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="Selection-driven actions" />
+            android:layout_marginTop="12dp"
+            android:text="Selection mode" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="4dp">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/selectionModeChips"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                app:singleSelection="true"
+                app:selectionRequired="true">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipSingle"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Single" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipMultiple"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="Multiple" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipNone"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="None" />
+            </com.google.android.material.chip.ChipGroup>
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchInteraction"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="Gestures" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/TitleSection"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Paint palette" />
+
+        <LinearLayout
+            android:id="@+id/paletteRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="6dp" />
 
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="14dp"
             android:scrollbars="none">
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPaintSelected"
+                    style="@style/ActionButtonFilled"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Paint selected" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPanSelected"
@@ -174,15 +183,7 @@
                     android:text="Zoom into selected" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnHighlightSelected"
-                    style="@style/ActionButtonFilledTonal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:text="Highlight" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPulseSelected"
+                    android:id="@+id/btnDropPulse"
                     style="@style/ActionButtonFilledTonal"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -190,7 +191,39 @@
                     android:text="Drop pulse" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnConnectSelected"
+                    android:id="@+id/btnAddLabel"
+                    style="@style/ActionButtonFilledTonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Add label" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAddCircle"
+                    style="@style/ActionButtonFilledTonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Add circle" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAddRect"
+                    style="@style/ActionButtonFilledTonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Add rectangle" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAddPolygon"
+                    style="@style/ActionButtonFilledTonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Add polygon" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnConnect"
                     style="@style/ActionButtonFilledTonal"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -198,7 +231,7 @@
                     android:text="Connect selected" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnHideSelected"
+                    android:id="@+id/btnHide"
                     style="@style/ActionButtonFilledTonal"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -210,29 +243,14 @@
                     style="@style/ActionButtonFilledTonal"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
                     android:text="Show all" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnClearSelected"
-                    style="@style/ActionButtonFilledOutlined"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Clear selection" />
             </LinearLayout>
         </HorizontalScrollView>
-
-        <TextView
-            style="@style/TitleSection"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Map controls" />
 
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="8dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -257,16 +275,32 @@
                     android:text="Zoom min" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnClearColors"
-                    style="@style/ActionButtonFilledTonal"
+                    android:id="@+id/btnClearSelection"
+                    style="@style/ActionButtonFilledOutlined"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
-                    android:text="Reset colors" />
+                    android:text="Clear selection" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClearColors"
+                    style="@style/ActionButtonFilledOutlined"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Clear colors" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClearMarkers"
+                    style="@style/ActionButtonFilledOutlined"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Clear markers" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnClearShapes"
-                    style="@style/ActionButtonFilledTonal"
+                    style="@style/ActionButtonFilledOutlined"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
@@ -274,29 +308,11 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnClearPaths"
-                    style="@style/ActionButtonFilledTonal"
+                    style="@style/ActionButtonFilledOutlined"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
                     android:text="Clear paths" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnClearMarkers"
-                    style="@style/ActionButtonFilledTonal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Clear markers" />
             </LinearLayout>
         </HorizontalScrollView>
-
-        <com.google.android.material.switchmaterial.SwitchMaterial
-            android:id="@+id/switchInteraction"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:layout_marginBottom="8dp"
-            android:checked="true"
-            android:text="Gestures enabled" />
-
     </LinearLayout>
 </ScrollView>

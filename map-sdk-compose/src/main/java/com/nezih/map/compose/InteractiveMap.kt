@@ -330,6 +330,20 @@ class InteractiveMapState(
         }
     }
 
+    fun cameraCenter(): android.graphics.PointF? {
+        val vs = viewSize ?: return null
+        val m = viewportToViewMatrix ?: return null
+        if (vs.width == 0 || vs.height == 0) return null
+        val full = AndroidMatrix(m)
+        full.postScale(scale, scale, vs.width / 2f, vs.height / 2f)
+        full.postTranslate(offset.x, offset.y)
+        val inverse = AndroidMatrix()
+        if (!full.invert(inverse)) return null
+        val pts = floatArrayOf(vs.width / 2f, vs.height / 2f)
+        inverse.mapPoints(pts)
+        return android.graphics.PointF(pts[0], pts[1])
+    }
+
     suspend fun panTo(regionId: String, targetZoom: Float = scale, smooth: Boolean = true) {
         val md = mapData ?: return
         val m = viewportToViewMatrix ?: return

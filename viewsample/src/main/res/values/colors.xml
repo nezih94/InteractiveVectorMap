@@ -19,9 +19,4 @@
     <color name="map_default">#E7E4F3</color>
     <color name="map_selected">#5E35B1</color>
     <color name="map_border">#C9C1E5</color>
-
-    <color name="chip_world">#1E88E5</color>
-    <color name="chip_turkey">#E53935</color>
-    <color name="chip_usa">#43A047</color>
-    <color name="chip_dashboard">#8E24AA</color>
 </resources>

@@ -633,6 +633,13 @@ class MapView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
+    fun cameraCenter(): PointF? {
+        if (width == 0 || height == 0 || mapEngine.mapData == null) return null
+        val pts = floatArrayOf(width / 2f, height / 2f)
+        viewToViewportMatrix.mapPoints(pts)
+        return PointF(pts[0], pts[1])
+    }
+
     private fun updateMatrices() {
         viewportToViewMatrix = mapEngine.getViewportMatrix(width.toFloat(), height.toFloat())
         updateFullMatrix()
