@@ -4,14 +4,18 @@
         android:allowBackup="true"
         android:label="View Map Sample"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MaterialComponents.Light.DarkActionBar">
+        android:theme="@style/Theme.MapShowcase">
         <activity
-            android:name=".MainActivity"
+            android:name=".HomeActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".WorldActivity" android:exported="false" />
+        <activity android:name=".TurkeyActivity" android:exported="false" />
+        <activity android:name=".UsaActivity" android:exported="false" />
+        <activity android:name=".DashboardActivity" android:exported="false" />
     </application>
 </manifest>

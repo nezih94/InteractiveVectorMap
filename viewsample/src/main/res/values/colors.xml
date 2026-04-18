@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#5E35B1</color>
+    <color name="brand_primary_dark">#4527A0</color>
+    <color name="brand_secondary">#00BFA5</color>
+    <color name="brand_accent">#FFB300</color>
+    <color name="brand_warn">#E53935</color>
+
+    <color name="surface_page">#F6F4FB</color>
+    <color name="surface_card">#FFFFFF</color>
+    <color name="surface_soft">#EDE7F6</color>
+    <color name="surface_muted">#F0EEF7</color>
+
+    <color name="text_primary">#1B1430</color>
+    <color name="text_secondary">#5A5377</color>
+    <color name="text_inverse">#FFFFFF</color>
+    <color name="divider">#E4DEF2</color>
+
+    <color name="map_default">#E7E4F3</color>
+    <color name="map_selected">#5E35B1</color>
+    <color name="map_border">#C9C1E5</color>
+
+    <color name="chip_world">#1E88E5</color>
+    <color name="chip_turkey">#E53935</color>
+    <color name="chip_usa">#43A047</color>
+    <color name="chip_dashboard">#8E24AA</color>
+</resources>
