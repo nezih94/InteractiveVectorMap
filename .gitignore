@@ -16,6 +16,9 @@ local.properties
 /viewsample/build/
 /map-data-turkey/build/
 /map-data-usa/build/
+/map-data-uk/build/
+/map-data-europe/build/
+/map-data-world2/build/
 /.kotlin/
 /CLAUDE.md
 /AGENTS.md

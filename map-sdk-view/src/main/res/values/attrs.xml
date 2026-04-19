@@ -4,5 +4,6 @@
         <attr name="selectedColor" format="color" />
         <attr name="defaultColor" format="color" />
         <attr name="borderColor" format="color" />
+        <attr name="mapBorderWidth" format="float" />
     </declare-styleable>
 </resources>

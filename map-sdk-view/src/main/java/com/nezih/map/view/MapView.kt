@@ -79,6 +79,12 @@ class MapView @JvmOverloads constructor(
             mapContentView.invalidate()
         }
 
+    var borderWidth: Float = 1.5f
+        set(value) {
+            field = value
+            mapContentView.invalidate()
+        }
+
     var interactionEnabled: Boolean = true
         set(value) {
             field = value
@@ -128,6 +134,7 @@ class MapView @JvmOverloads constructor(
             selectedColor = typedArray.getColor(R.styleable.MapView_selectedColor, selectedColor)
             defaultColor = typedArray.getColor(R.styleable.MapView_defaultColor, defaultColor)
             borderColor = typedArray.getColor(R.styleable.MapView_borderColor, borderColor)
+            borderWidth = typedArray.getFloat(R.styleable.MapView_mapBorderWidth, borderWidth)
             typedArray.recycle()
         }
 
@@ -692,12 +699,16 @@ class MapView @JvmOverloads constructor(
         private val shapeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val pathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val visibleViewportRect = RectF()
+        private val matrixValues = FloatArray(9)
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val data = mapEngine.mapData ?: return
 
             strokePaint.color = borderColor
+            fullMatrix.getValues(matrixValues)
+            val effectiveScale = matrixValues[Matrix.MSCALE_X]
+            strokePaint.strokeWidth = if (effectiveScale > 0f) borderWidth / effectiveScale else borderWidth
 
             canvas.save()
             canvas.concat(fullMatrix)

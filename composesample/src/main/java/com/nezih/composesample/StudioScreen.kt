@@ -56,6 +56,7 @@ import com.nezih.map.core.model.Transform
 import com.nezih.map.core.provider.Maps
 import com.nezih.map.core.provider.VectorMap
 import com.nezih.map.data.turkey.Turkey
+import com.nezih.map.data.uk.Uk
 import com.nezih.map.data.usa.Usa
 import com.nezih.map.data.world.World
 import kotlinx.coroutines.launch
@@ -72,7 +73,7 @@ private val palette = listOf(
 
 private enum class MapChoice(val label: String, val map: VectorMap) {
     World("World", Maps.World),
-    Turkey("Turkey", Maps.Turkey),
+    Turkey("Turkey", Maps.Uk),
     Usa("USA", Maps.Usa)
 }
 

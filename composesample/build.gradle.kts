@@ -41,6 +41,9 @@ dependencies {
     implementation(project(":map-data-world"))
     implementation(project(":map-data-turkey"))
     implementation(project(":map-data-usa"))
+    implementation(project(":map-data-uk"))
+    implementation(project(":map-data-europe"))
+    implementation(project(":map-data-world2"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     

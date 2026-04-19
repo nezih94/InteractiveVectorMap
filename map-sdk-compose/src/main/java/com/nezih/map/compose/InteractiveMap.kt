@@ -436,6 +436,7 @@ fun InteractiveMap(
     selectedColor: Color = Color(0xFF4CAF50),
     defaultColor: Color = Color(0xFFE7E7E7),
     borderColor: Color = Color.Gray,
+    borderWidth: Float = 1.5f,
     onMapLoaded: () -> Unit = {},
     onSelectionChanged: (List<Region>) -> Unit = {}
 ) {
@@ -589,6 +590,12 @@ fun InteractiveMap(
             state.viewSize = IntSize(size.width.toInt(), size.height.toInt())
             state.viewportToViewMatrix = viewportToViewMatrix
 
+            val viewportScaleValues = FloatArray(9)
+            viewportToViewMatrix.getValues(viewportScaleValues)
+            val viewportFitScale = viewportScaleValues[AndroidMatrix.MSCALE_X]
+            val effectiveScale = viewportFitScale * state.scale
+            val borderStrokeWidth = if (effectiveScale > 0f) borderWidth / effectiveScale else borderWidth
+
             withTransform({
                 translate(state.offset.x, state.offset.y)
                 scale(state.scale, state.scale, pivot = center)
@@ -607,7 +614,7 @@ fun InteractiveMap(
                         drawPath(
                             path = composePath,
                             color = borderColor,
-                            style = Stroke(width = 1f / state.scale)
+                            style = Stroke(width = borderStrokeWidth)
                         )
                     }
                 }
