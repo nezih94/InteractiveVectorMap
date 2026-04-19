@@ -54,6 +54,34 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="USA" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipMapUk"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="UK" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipMapEurope"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Europe" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipMapAfrica"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Africa" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipMapWorld2"
+                style="@style/Widget.MaterialComponents.Chip.Choice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="World 2" />
         </com.google.android.material.chip.ChipGroup>
 
         <androidx.cardview.widget.CardView

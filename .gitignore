@@ -19,6 +19,7 @@ local.properties
 /map-data-uk/build/
 /map-data-europe/build/
 /map-data-world2/build/
+/map-data-africa/build/
 /.kotlin/
 /CLAUDE.md
 /AGENTS.md

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,10 +56,13 @@ import com.nezih.map.core.model.ShapeStyle
 import com.nezih.map.core.model.Transform
 import com.nezih.map.core.provider.Maps
 import com.nezih.map.core.provider.VectorMap
+import com.nezih.map.data.africa.Africa
+import com.nezih.map.data.europe.Europe
 import com.nezih.map.data.turkey.Turkey
 import com.nezih.map.data.uk.Uk
 import com.nezih.map.data.usa.Usa
 import com.nezih.map.data.world.World
+import com.nezih.map.data.world2.World2
 import kotlinx.coroutines.launch
 
 private val palette = listOf(
@@ -73,8 +77,12 @@ private val palette = listOf(
 
 private enum class MapChoice(val label: String, val map: VectorMap) {
     World("World", Maps.World),
-    Turkey("Turkey", Maps.Uk),
-    Usa("USA", Maps.Usa)
+    Turkey("Turkey", Maps.Turkey),
+    Usa("USA", Maps.Usa),
+    Uk("UK", Maps.Uk),
+    Europe("Europe", Maps.Europe),
+    Africa("Africa", Maps.Africa),
+    World2("World 2", Maps.World2)
 }
 
 @Composable
@@ -106,7 +114,10 @@ fun StudioScreen() {
         )
 
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             MapChoice.values().forEach { choice ->
                 FilterChip(
                     selected = mapChoice == choice,

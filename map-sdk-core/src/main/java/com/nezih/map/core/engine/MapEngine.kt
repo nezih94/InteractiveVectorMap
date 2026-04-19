@@ -568,7 +568,11 @@ class MapEngine {
         val result = when (val pos = shape.position) {
             is Anchor.Region -> {
                 val bounds = getMainlandRegionBounds(pos.regionId) ?: return null
-                val scope = PositionScope(bounds.width(), bounds.height())
+                val localCentroid = data.regions
+                    .firstOrNull { it.id.equals(pos.regionId, ignoreCase = true) }
+                    ?.centroid
+                    ?.let { PointF(it.x - bounds.left, it.y - bounds.top) }
+                val scope = PositionScope(bounds.width(), bounds.height(), localCentroid)
                 val point = pos.offset(scope)
                 PointF(bounds.left + point.x, bounds.top + point.y)
             }
@@ -647,7 +651,11 @@ class MapEngine {
         val result = when (val pos = marker.position) {
             is Anchor.Region -> {
                 val bounds = getMainlandRegionBounds(pos.regionId) ?: return null
-                val scope = PositionScope(bounds.width(), bounds.height())
+                val localCentroid = data.regions
+                    .firstOrNull { it.id.equals(pos.regionId, ignoreCase = true) }
+                    ?.centroid
+                    ?.let { PointF(it.x - bounds.left, it.y - bounds.top) }
+                val scope = PositionScope(bounds.width(), bounds.height(), localCentroid)
                 val point = pos.offset(scope)
                 PointF(bounds.left + point.x, bounds.top + point.y)
             }

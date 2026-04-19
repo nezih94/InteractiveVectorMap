@@ -1,5 +1,6 @@
 package com.nezih.map.core.parser
 
+import android.graphics.PointF
 import android.util.Log
 import com.nezih.map.core.model.MapData
 import com.nezih.map.core.model.MapRegion
@@ -30,7 +31,10 @@ object JsonMapParser {
                     paths.add(it)
                 }
             }
-            regions.add(MapRegion(id, name, paths))
+            val centroid = countryObj.optJSONObject("centroid")?.let {
+                PointF(it.getDouble("x").toFloat(), it.getDouble("y").toFloat())
+            }
+            regions.add(MapRegion(id, name, paths, centroid))
         }
 
         val elapsedMs = (System.nanoTime() - startTime) / 1_000_000.0

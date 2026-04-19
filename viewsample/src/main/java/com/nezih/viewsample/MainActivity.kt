@@ -27,6 +27,7 @@ import com.nezih.map.core.model.ShapeStyle
 import com.nezih.map.core.model.Transform
 import com.nezih.map.core.provider.Maps
 import com.nezih.map.core.provider.VectorMap
+import com.nezih.map.data.africa.Africa
 import com.nezih.map.data.europe.Europe
 import com.nezih.map.data.turkey.Turkey
 import com.nezih.map.data.uk.Uk
@@ -92,8 +93,12 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<ChipGroup>(R.id.mapChips).setOnCheckedStateChangeListener { group, _ ->
             val map: VectorMap = when (group.checkedChipId) {
-                R.id.chipMapTurkey -> Maps.World2
-                R.id.chipMapUsa -> Maps.Europe
+                R.id.chipMapTurkey -> Maps.Turkey
+                R.id.chipMapUsa -> Maps.Usa
+                R.id.chipMapUk -> Maps.Uk
+                R.id.chipMapEurope -> Maps.Europe
+                R.id.chipMapAfrica -> Maps.Africa
+                R.id.chipMapWorld2 -> Maps.World2
                 else -> Maps.World
             }
             hiddenRegions.clear()

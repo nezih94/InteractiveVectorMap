@@ -25,7 +25,8 @@ object RegionId
 data class MapRegion(
     val id: String,
     val name: String,
-    val paths: List<Path>
+    val paths: List<Path>,
+    val centroid: PointF?
 )
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
@@ -64,8 +65,13 @@ sealed class LabelSize {
     data class Fixed(val textSize: Float = 30f) : LabelSize()
 }
 
-class PositionScope(val width: Float, val height: Float) {
+class PositionScope(
+    val width: Float,
+    val height: Float,
+    centroid: PointF? = null
+) {
     val center get() = PointF(width / 2f, height / 2f)
+    val centroid: PointF = centroid ?: PointF(width / 2f, height / 2f)
 }
 
 /**
@@ -82,11 +88,11 @@ class PositionScope(val width: Float, val height: Float) {
 sealed class Anchor {
     class Region(
         val regionId: String,
-        val offset: PositionScope.() -> PointF = { center }
+        val offset: PositionScope.() -> PointF = { centroid }
     ) : Anchor()
 
     class Map(
-        val offset: PositionScope.() -> PointF = { center }
+        val offset: PositionScope.() -> PointF = { centroid }
     ) : Anchor()
 }
 
