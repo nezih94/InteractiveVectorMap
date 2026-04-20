@@ -187,28 +187,36 @@
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPaintSelected"
+                    android:id="@+id/btnPaintRegion"
                     style="@style/ActionButtonFilled"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
-                    android:text="Paint selected" />
+                    android:text="Paint region…" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPanSelected"
+                    android:id="@+id/btnPanToRegion"
                     style="@style/ActionButtonFilled"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
-                    android:text="Pan to selected" />
+                    android:text="Pan to region…" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnZoomSelected"
-                    style="@style/ActionButtonFilled"
+                    android:id="@+id/btnHideRegion"
+                    style="@style/ActionButtonFilledTonal"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
-                    android:text="Zoom into selected" />
+                    android:text="Hide region…" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnConnectRegions"
+                    style="@style/ActionButtonFilledTonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="Connect regions…" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnDropPulse"
@@ -249,22 +257,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
                     android:text="Add polygon" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnConnect"
-                    style="@style/ActionButtonFilledTonal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:text="Connect selected" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnHide"
-                    style="@style/ActionButtonFilledTonal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:text="Hide selected" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnShowAll"

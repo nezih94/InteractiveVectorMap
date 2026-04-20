@@ -32,9 +32,8 @@ android {
 }
 
 dependencies {
-    implementation(project(":map-sdk-core"))
+    api(project(":map-sdk-core"))
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
     implementation(libs.kotlinx.coroutines.android)
     
     testImplementation(libs.junit)

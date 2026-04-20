@@ -91,7 +91,7 @@ class MapView @JvmOverloads constructor(
             invalidateViews()
         }
 
-    var animationDurationMs: Long = 300L
+    var animationDurationMs: Long = 200L
 
     var maxZoom: Float = 14f
         set(value) {
@@ -205,31 +205,26 @@ class MapView @JvmOverloads constructor(
         }
     }
 
-    fun panTo(regionId: String, targetZoom: Float = currentScale, smooth: Boolean = true) {
-        val data = mapEngine.mapData ?: return
+    fun panTo(regionId: String, smooth: Boolean = true) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
 
-        val mapRegion = data.regions.find { it.id.equals(regionId, ignoreCase = true) } ?: return
-        val unionRect = RectF()
-        mapRegion.paths.forEach { path ->
-            val rect = RectF()
-            path.computeBounds(rect, true)
-            if (unionRect.isEmpty) unionRect.set(rect)
-            else unionRect.union(rect)
-        }
+        val mainland = mapEngine.getMainlandRegionBounds(regionId) ?: return
+        val m = mapEngine.getViewportMatrix(w, h)
+        val viewRect = RectF(mainland)
+        m.mapRect(viewRect)
 
-        val pts = floatArrayOf(unionRect.centerX(), unionRect.centerY())
-        val m = mapEngine.getViewportMatrix(width.toFloat(), height.toFloat())
-        m.mapPoints(pts)
-        val viewX = pts[0]
-        val viewY = pts[1]
+        val fitScale = if (viewRect.width() > 0f && viewRect.height() > 0f) {
+            minOf(w / viewRect.width(), h / viewRect.height())
+        } else currentScale
+        val targetScale = minOf(currentScale, fitScale).coerceIn(1f, maxZoom)
 
-        val clampedTargetZoom = targetZoom.coerceIn(1f, maxZoom)
+        val targetX = (w / 2f - viewRect.centerX()) * targetScale
+        val targetY = (h / 2f - viewRect.centerY()) * targetScale
 
-        val targetX = (width / 2f - viewX) * clampedTargetZoom
-        val targetY = (height / 2f - viewY) * clampedTargetZoom
-
-        val maxX = width * (clampedTargetZoom - 1) / 2
-        val maxY = height * (clampedTargetZoom - 1) / 2
+        val maxX = w * (targetScale - 1f) / 2f
+        val maxY = h * (targetScale - 1f) / 2f
 
         val clampedTargetX = targetX.coerceIn(-maxX, maxX)
         val clampedTargetY = targetY.coerceIn(-maxY, maxY)
@@ -242,7 +237,7 @@ class MapView @JvmOverloads constructor(
                 duration = animationDurationMs
                 addUpdateListener {
                     val fraction = it.animatedFraction
-                    currentScale = startScale + (clampedTargetZoom - startScale) * fraction
+                    currentScale = startScale + (targetScale - startScale) * fraction
                     currentOffset.x = startX + (clampedTargetX - startX) * fraction
                     currentOffset.y = startY + (clampedTargetY - startY) * fraction
                     updateFullMatrix()
@@ -251,7 +246,7 @@ class MapView @JvmOverloads constructor(
                 start()
             }
         } else {
-            currentScale = clampedTargetZoom
+            currentScale = targetScale
             currentOffset.set(clampedTargetX, clampedTargetY)
             updateFullMatrix()
             invalidateViews()

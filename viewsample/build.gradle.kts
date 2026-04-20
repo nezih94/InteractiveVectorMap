@@ -32,7 +32,6 @@ android {
 }
 
 dependencies {
-    implementation(project(":map-sdk-core"))
     implementation(project(":map-sdk-view"))
     implementation(project(":map-data-world"))
     implementation(project(":map-data-turkey"))

@@ -36,7 +36,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":map-sdk-core"))
+    api(project(":map-sdk-core"))
     implementation(libs.androidx.core.ktx)
     
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")

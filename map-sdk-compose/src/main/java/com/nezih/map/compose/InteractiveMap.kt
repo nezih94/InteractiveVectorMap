@@ -64,7 +64,7 @@ class InteractiveMapState(
     initialSelectionMode: SelectionMode = SelectionMode.Single,
     initialInteractionEnabled: Boolean = true,
     initialMaxZoom: Float = 14f,
-    initialAnimationDurationMs: Long = 300L
+    initialAnimationDurationMs: Long = 200L
 ) {
     private val _scale = Animatable(initialScale)
     private val _offset = Animatable(initialOffset, Offset.VectorConverter)
@@ -344,35 +344,28 @@ class InteractiveMapState(
         return android.graphics.PointF(pts[0], pts[1])
     }
 
-    suspend fun panTo(regionId: String, targetZoom: Float = scale, smooth: Boolean = true) {
-        val md = mapData ?: return
+    suspend fun panTo(regionId: String, smooth: Boolean = true) {
         val m = viewportToViewMatrix ?: return
         val vs = viewSize ?: return
-        val engine = mapEngine
-        
-        val mapRegion = md.regions.find { it.id.equals(regionId, ignoreCase = true) } ?: return
-        val unionRect = RectF()
-        mapRegion.paths.forEach { path ->
-            val rect = RectF()
-            path.computeBounds(rect, true)
-            if (unionRect.isEmpty) unionRect.set(rect)
-            else unionRect.union(rect)
-        }
-        
-        val pts = floatArrayOf(unionRect.centerX(), unionRect.centerY())
-        m.mapPoints(pts)
-        val viewX = pts[0]
-        val viewY = pts[1]
-        
-        val maxMapZoom = maxZoom
-        val clampedTargetZoom = targetZoom.coerceIn(1f, maxMapZoom)
-        
-        val targetX = (vs.width / 2f - viewX) * clampedTargetZoom
-        val targetY = (vs.height / 2f - viewY) * clampedTargetZoom
-        
-        val maxX = vs.width * (clampedTargetZoom - 1f) / 2f
-        val maxY = vs.height * (clampedTargetZoom - 1f) / 2f
-        
+        if (vs.width == 0 || vs.height == 0) return
+
+        val mainland = mapEngine?.getMainlandRegionBounds(regionId) ?: return
+        val viewRect = RectF(mainland)
+        m.mapRect(viewRect)
+
+        val w = vs.width.toFloat()
+        val h = vs.height.toFloat()
+        val fitScale = if (viewRect.width() > 0f && viewRect.height() > 0f) {
+            minOf(w / viewRect.width(), h / viewRect.height())
+        } else scale
+        val targetScale = minOf(scale, fitScale).coerceIn(1f, maxZoom)
+
+        val targetX = (w / 2f - viewRect.centerX()) * targetScale
+        val targetY = (h / 2f - viewRect.centerY()) * targetScale
+
+        val maxX = w * (targetScale - 1f) / 2f
+        val maxY = h * (targetScale - 1f) / 2f
+
         val targetOffset = Offset(
             targetX.coerceIn(-maxX, maxX),
             targetY.coerceIn(-maxY, maxY)
@@ -383,11 +376,11 @@ class InteractiveMapState(
             val spec = tween<Float>(durationMillis = duration)
             val offsetSpec = tween<Offset>(durationMillis = duration)
             coroutineScope {
-                launch { _scale.animateTo(clampedTargetZoom, animationSpec = spec) }
+                launch { _scale.animateTo(targetScale, animationSpec = spec) }
                 launch { _offset.animateTo(targetOffset, animationSpec = offsetSpec) }
             }
         } else {
-            _scale.snapTo(clampedTargetZoom)
+            _scale.snapTo(targetScale)
             _offset.snapTo(targetOffset)
         }
     }
