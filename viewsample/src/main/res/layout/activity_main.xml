@@ -92,11 +92,11 @@
             app:cardCornerRadius="22dp"
             app:cardElevation="3dp">
 
-            <com.nezih.map.view.MapView
+            <com.nezihyilmaz.interactivevectormap.view.MapView
                 android:id="@+id/mapView"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:padding="10dp" />
+                />
         </androidx.cardview.widget.CardView>
 
         <TextView

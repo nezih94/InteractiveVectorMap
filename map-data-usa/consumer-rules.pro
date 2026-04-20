@@ -1,1 +1,1 @@
--dontwarn com.nezih.map.data.usa.**
+-dontwarn com.nezihyilmaz.interactivevectormap.data.usa.**

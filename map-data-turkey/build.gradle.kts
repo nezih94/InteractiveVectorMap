@@ -1,10 +1,11 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.maven.publish)
 }
 
 android {
-    namespace = "com.nezih.map.data.turkey"
+    namespace = "com.nezihyilmaz.interactivevectormap.data.turkey"
     compileSdk = 36
 
     defaultConfig {

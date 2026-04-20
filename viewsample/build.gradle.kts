@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.nezih.viewsample"
+    namespace = "com.nezihyilmaz.interactivevectormap.sample.view"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nezih.viewsample"
+        applicationId = "com.nezihyilmaz.interactivevectormap.sample.view"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
@@ -32,14 +32,15 @@ android {
 }
 
 dependencies {
-    implementation(project(":map-sdk-view"))
-    implementation(project(":map-data-world"))
-    implementation(project(":map-data-turkey"))
-    implementation(project(":map-data-usa"))
-    implementation(project(":map-data-uk"))
-    implementation(project(":map-data-europe"))
-    implementation(project(":map-data-world2"))
-    implementation(project(":map-data-africa"))
+    implementation("com.nezihyilmaz.interactivevectormap:view:1.0.0")
+    implementation("com.nezihyilmaz.interactivevectormap:data-world:1.0.0")
+    implementation("com.nezihyilmaz.interactivevectormap:data-world2:1.0.0")
+    implementation("com.nezihyilmaz.interactivevectormap:data-europe:1.0.0")
+    implementation("com.nezihyilmaz.interactivevectormap:data-africa:1.0.0")
+    implementation("com.nezihyilmaz.interactivevectormap:data-uk:1.0.0")
+    implementation("com.nezihyilmaz.interactivevectormap:data-usa:1.0.0")
+    implementation("com.nezihyilmaz.interactivevectormap:data-turkey:1.0.0")
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)

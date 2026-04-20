@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.nezih.composesample"
+    namespace = "com.nezihyilmaz.interactivevectormap.sample.compose"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nezih.composesample"
+        applicationId = "com.nezihyilmaz.interactivevectormap.sample.compose"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

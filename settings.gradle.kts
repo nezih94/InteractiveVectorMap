@@ -19,7 +19,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "InteractiveMap"
+rootProject.name = "InteractiveVectorMap"
 include(":map-sdk-core")
 include(":map-sdk-view")
 include(":map-sdk-compose")

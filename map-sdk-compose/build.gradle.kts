@@ -1,11 +1,12 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.maven.publish)
     alias(libs.plugins.compose.compiler)
 }
 
 android {
-    namespace = "com.nezih.map.compose"
+    namespace = "com.nezihyilmaz.interactivevectormap.compose"
     compileSdk = 36
 
     defaultConfig {
