@@ -66,6 +66,7 @@ import com.nezihyilmaz.interactivevectormap.core.provider.Maps
 import com.nezihyilmaz.interactivevectormap.core.provider.VectorMap
 import com.nezihyilmaz.interactivevectormap.data.africa.Africa
 import com.nezihyilmaz.interactivevectormap.data.europe.Europe
+import com.nezihyilmaz.interactivevectormap.data.russia.Russia
 import com.nezihyilmaz.interactivevectormap.data.turkey.Turkey
 import com.nezihyilmaz.interactivevectormap.data.uk.Uk
 import com.nezihyilmaz.interactivevectormap.data.usa.Usa
@@ -90,6 +91,7 @@ private enum class MapChoice(val label: String, val map: VectorMap) {
     Uk("UK", Maps.Uk),
     Europe("Europe", Maps.Europe),
     Africa("Africa", Maps.Africa),
+    Russia("Russia", Maps.Russia),
     World2("World 2", Maps.World2)
 }
 
@@ -622,4 +624,3 @@ private fun brushStyle(color: Color): ShapeStyle {
     )
     return ShapeStyle(fillColor = fill, strokeColor = argb, strokeWidth = 1.5f)
 }
-

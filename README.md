@@ -1,6 +1,14 @@
 # InteractiveVectorMap
 
-**InteractiveVectorMap is an Android SDK for both the classic Android View system and Jetpack Compose, so you can use the same map capabilities in either UI stack.** It ships with ready-to-use map datasets, region selection, region coloring, hide/show support, zoom and pan controls, anchored markers, labels, custom shapes, curved connection paths, and animated dashed routes. **And it is very lightweight!**
+**InteractiveVectorMap is a lightweight interactive map library for Android. Works on both traditional View system and Jetpack Compose**
+
+## Screenshots
+
+![General showcase](screenshots/general_showcase_2.jpeg)
+
+![Coloring showcase](screenshots/coloring_showcase_1.jpeg)
+
+![Circle showcase](screenshots/circle_showcase_1.jpeg)
 
 ## Highlights
 
@@ -17,14 +25,6 @@
 - Paths between arbitrary points, regions, and markers
 - Dashed and animated dashed paths
 - Per-item transforms for translation and rotation
-
-## Screenshots
-
-![General showcase](screenshots/general_showcase_2.jpeg)
-
-![Coloring showcase](screenshots/coloring_showcase_1.jpeg)
-
-![Circle showcase](screenshots/circle_showcase_1.jpeg)
 
 ## Installation
 
@@ -59,6 +59,7 @@ Add only the datasets you want to ship.
 | World 2 (Including Antarctica) | `Maps.World2` | `implementation("com.nezihyilmaz.interactivevectormap:data-world2:1.0.0")` | Natural Earth              |
 | Europe                         | `Maps.Europe` | `implementation("com.nezihyilmaz.interactivevectormap:data-europe:1.0.0")` | Robinson                   |
 | Africa                         | `Maps.Africa` | `implementation("com.nezihyilmaz.interactivevectormap:data-africa:1.0.0")` | Robinson                   |
+| Russia                         | `Maps.Russia` | `implementation("com.nezihyilmaz.interactivevectormap:data-russia:1.0.0")` | Mercator                   |
 | UK                             | `Maps.Uk` | `implementation("com.nezihyilmaz.interactivevectormap:data-uk:1.0.0")` | Mercator                   |
 | Turkey                         | `Maps.Turkey` | `implementation("com.nezihyilmaz.interactivevectormap:data-turkey:1.0.0")` | Mercator                   |
 | USA                            | `Maps.Usa` | `implementation("com.nezihyilmaz.interactivevectormap:data-usa:1.0.0")` | Lambert azimuthal equal-area |

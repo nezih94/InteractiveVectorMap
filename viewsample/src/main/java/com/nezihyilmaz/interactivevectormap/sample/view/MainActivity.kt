@@ -37,6 +37,7 @@ import com.nezihyilmaz.interactivevectormap.core.provider.Maps
 import com.nezihyilmaz.interactivevectormap.core.provider.VectorMap
 import com.nezihyilmaz.interactivevectormap.data.africa.Africa
 import com.nezihyilmaz.interactivevectormap.data.europe.Europe
+import com.nezihyilmaz.interactivevectormap.data.russia.Russia
 import com.nezihyilmaz.interactivevectormap.data.turkey.Turkey
 import com.nezihyilmaz.interactivevectormap.data.uk.Uk
 import com.nezihyilmaz.interactivevectormap.data.usa.Usa
@@ -106,6 +107,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.chipMapUk -> Maps.Uk
                 R.id.chipMapEurope -> Maps.Europe
                 R.id.chipMapAfrica -> Maps.Africa
+                R.id.chipMapRussia -> Maps.Russia
                 R.id.chipMapWorld2 -> Maps.World2
                 else -> Maps.World
             }
